@@ -55,6 +55,29 @@ CREATE TABLE IF NOT EXISTS app_module_screens (
 
 CREATE INDEX IF NOT EXISTS idx_app_module_screens_screen ON app_module_screens(screen_id);
 
+CREATE TABLE IF NOT EXISTS z_dfe_empresa (
+	id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+	tipo               TEXT NOT NULL,
+	nome               TEXT NOT NULL,
+	nome_fantasia      TEXT NOT NULL DEFAULT '',
+	cnpj               TEXT,
+	uf                 TEXT NOT NULL,
+	inscricao_estadual TEXT NOT NULL DEFAULT '',
+	ativo              INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS z_dfe_empresa_cnpj
+	ON z_dfe_empresa(cnpj)
+	WHERE cnpj IS NOT NULL AND cnpj <> '';
+
+CREATE TABLE IF NOT EXISTS z_dfe_certificate (
+	id           INTEGER PRIMARY KEY AUTOINCREMENT,
+	apelido      TEXT NOT NULL,
+	file_name    TEXT NOT NULL,
+	file_content TEXT NOT NULL,
+	password     TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS user_screen_policy (
 	user_id     TEXT NOT NULL PRIMARY KEY,
 	configured  INTEGER NOT NULL DEFAULT 0,

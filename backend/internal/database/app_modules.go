@@ -47,6 +47,16 @@ var appModuleSeeds = []appModuleSeed{
 			{code: "/configuracoes/dashboards", sortOrder: 8},
 		},
 	},
+	{
+		id:        3,
+		code:      "monitor-dfe",
+		nome:      "Monitor DFe",
+		sortOrder: 3,
+		screens: []appModuleScreenSeed{
+			{code: "/monitor-dfe/empresas", sortOrder: 1},
+			{code: "/monitor-dfe/certificados", sortOrder: 2},
+		},
+	},
 }
 
 func seedAppModules(db *sqlx.DB) error {

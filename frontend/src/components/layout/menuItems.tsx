@@ -1,6 +1,7 @@
 import {
   ApiOutlined,
   AppstoreOutlined,
+  BankOutlined,
   BlockOutlined,
   CodeOutlined,
   ConsoleSqlOutlined,
@@ -9,6 +10,7 @@ import {
   FileTextOutlined,
   HomeOutlined,
   PartitionOutlined,
+  SafetyCertificateOutlined,
   SettingOutlined,
   ShoppingCartOutlined,
   TeamOutlined,
@@ -65,6 +67,12 @@ export const DASHBOARDS_LABEL = 'Dashboards';
 export const PAINEIS_PATH = '/dashboards';
 export const PAINEIS_LABEL = 'Painéis';
 
+export const EMPRESAS_PATH = '/monitor-dfe/empresas';
+export const EMPRESAS_LABEL = 'Empresas';
+
+export const CERTIFICADOS_PATH = '/monitor-dfe/certificados';
+export const CERTIFICADOS_LABEL = 'Certificado';
+
 export const REGISTERED_SCREEN_CODES = [
   '/',
   PAINEIS_PATH,
@@ -80,6 +88,8 @@ export const REGISTERED_SCREEN_CODES = [
   VISOES_DADOS_PATH,
   CARDS_PATH,
   DASHBOARDS_PATH,
+  CERTIFICADOS_PATH,
+  EMPRESAS_PATH,
 ] as const;
 
 export const MODULE_MENU_KEY_SEPARATOR = '|';
@@ -106,6 +116,9 @@ function moduleIcon(code: string): ReactNode {
   }
   if (code === 'configuracoes') {
     return <SettingOutlined />;
+  }
+  if (code === 'monitor-dfe') {
+    return <SafetyCertificateOutlined />;
   }
   return <AppstoreOutlined />;
 }
@@ -134,36 +147,49 @@ function screenIcon(code: string): ReactNode {
       return <AppstoreOutlined />;
     case DASHBOARDS_PATH:
       return <DashboardOutlined />;
+    case CERTIFICADOS_PATH:
+      return <SafetyCertificateOutlined />;
+    case EMPRESAS_PATH:
+      return <BankOutlined />;
     default:
       return <FileTextOutlined />;
   }
 }
 
+function toModuleMenuItem(module: MenuModule): MenuItem {
+  return {
+    key: moduleMenuKey(module.code),
+    icon: moduleIcon(module.code),
+    label: module.nome,
+    children: module.screens.map((screen) => ({
+      key: moduleScreenMenuKey(module.code, screen.code),
+      icon: screenIcon(screen.code),
+      label: screen.nome,
+    })),
+  };
+}
+
 export function buildMenuItems(modules: MenuModule[] | undefined): MenuItem[] {
-  const moduleItems: MenuItem[] = (modules ?? [])
-    .filter((module) => module.screens.length > 0)
-    .map((module) => ({
-      key: moduleMenuKey(module.code),
-      icon: moduleIcon(module.code),
-      label: module.nome,
-      children: module.screens.map((screen) => ({
-        key: moduleScreenMenuKey(module.code, screen.code),
-        icon: screenIcon(screen.code),
-        label: screen.nome,
-      })),
-    }));
+  const visible = (modules ?? []).filter((module) => module.screens.length > 0);
+  const moduleItems = visible
+    .filter((module) => module.code !== 'configuracoes')
+    .map(toModuleMenuItem);
+  const settingsItems = visible
+    .filter((module) => module.code === 'configuracoes')
+    .map(toModuleMenuItem);
 
   return [
-  {
-    key: '/',
-    icon: <HomeOutlined />,
-    label: 'Início',
-  },
-  {
-    key: PAINEIS_PATH,
-    icon: <DashboardOutlined />,
-    label: PAINEIS_LABEL,
-  },
-  ...moduleItems,
-];
+    {
+      key: '/',
+      icon: <HomeOutlined />,
+      label: 'Início',
+    },
+    {
+      key: PAINEIS_PATH,
+      icon: <DashboardOutlined />,
+      label: PAINEIS_LABEL,
+    },
+    ...moduleItems,
+    ...settingsItems,
+  ];
 }

@@ -44,7 +44,7 @@ func TestControlMigrationWithoutStaging(t *testing.T) {
 		t.Fatalf("user_preferences deveria existir")
 	}
 
-	for _, table := range []string{"app_screens", "app_modules", "app_module_screens", "user_screen_access", "user_screen_policy", "z_scripts", "z_datasource", "z_datasource_property", "z_properties_datasource", "z_dataview", "z_dataview_step", "z_dataview_step_field", "z_dataview_step_condition", "z_card", "z_dashboard", "z_widget"} {
+	for _, table := range []string{"app_screens", "app_modules", "app_module_screens", "user_screen_access", "user_screen_policy", "z_scripts", "z_datasource", "z_datasource_property", "z_properties_datasource", "z_dataview", "z_dataview_step", "z_dataview_step_field", "z_dataview_step_condition", "z_card", "z_dashboard", "z_widget", "z_dfe_certificate", "z_dfe_empresa"} {
 		err = db.Get(&count, `
 			SELECT COUNT(*) FROM sqlite_master
 			WHERE type = 'table' AND name = ?
@@ -89,6 +89,19 @@ func TestControlMigrationWithoutStaging(t *testing.T) {
 	}
 	if configScreens != 8 {
 		t.Fatalf("Configurações deveria agrupar 8 telas, obteve %d", configScreens)
+	}
+
+	var dfeScreens int
+	if err := db.Get(&dfeScreens, `
+		SELECT COUNT(*)
+		FROM app_module_screens ms
+		INNER JOIN app_modules m ON m.id = ms.module_id
+		WHERE m.code = 'monitor-dfe'
+	`); err != nil {
+		t.Fatalf("contar telas de Monitor DFe: %v", err)
+	}
+	if dfeScreens != 2 {
+		t.Fatalf("Monitor DFe deveria agrupar Empresas e Certificado, obteve %d", dfeScreens)
 	}
 }
 
