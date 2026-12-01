@@ -1,0 +1,169 @@
+import {
+  ApiOutlined,
+  AppstoreOutlined,
+  BlockOutlined,
+  CodeOutlined,
+  ConsoleSqlOutlined,
+  DashboardOutlined,
+  ExperimentOutlined,
+  FileTextOutlined,
+  HomeOutlined,
+  PartitionOutlined,
+  SettingOutlined,
+  ShoppingCartOutlined,
+  TeamOutlined,
+} from '@ant-design/icons';
+import type { MenuProps } from 'antd';
+import type { ReactNode } from 'react';
+
+export interface MenuModuleScreen {
+  code: string;
+  nome: string;
+}
+
+export interface MenuModule {
+  code: string;
+  nome: string;
+  screens: MenuModuleScreen[];
+}
+
+export type MenuItem = Required<MenuProps>['items'][number];
+
+export const REQUISICAO_PATH = '/erp/requisicao';
+export const REQUISICAO_LABEL = 'Requisição';
+export const REQUISICAO_STORAGE_SCOPE = 'requisicao';
+
+export const REQUISICAO_AJUSTE_FINANCEIRO_PATH = '/erp/requisicao_ajuste_financeiro';
+export const REQUISICAO_AJUSTE_FINANCEIRO_LABEL = 'Requisição (Ajuste Financeiro)';
+export const REQUISICAO_AJUSTE_FINANCEIRO_STORAGE_SCOPE = 'requisicao_ajuste_financeiro';
+
+export const REQUISICAO_BETA_PATH = '/erp/requisicao_beta';
+export const REQUISICAO_BETA_LABEL = 'Requisição (Beta)';
+export const REQUISICAO_BETA_STORAGE_SCOPE = 'requisicao_beta';
+
+export const USUARIOS_ERP_PATH = '/configuracoes/usuarios-erp';
+export const USUARIOS_ERP_LABEL = 'Usuários do ERP';
+
+export const SCRIPTS_PATH = '/configuracoes/scripts';
+export const SCRIPTS_LABEL = 'Scripts';
+
+export const FONTES_DADOS_PATH = '/configuracoes/fontes-dados';
+export const FONTES_DADOS_LABEL = 'Fontes de Dados';
+
+export const CONSULTAS_SQL_PATH = '/configuracoes/consultas-sql';
+export const CONSULTAS_SQL_LABEL = 'Consultas SQL';
+
+export const VISOES_DADOS_PATH = '/configuracoes/visoes-dados';
+export const VISOES_DADOS_LABEL = 'Visões de Dados';
+
+export const CARDS_PATH = '/configuracoes/cards';
+export const CARDS_LABEL = 'Cards';
+
+export const DASHBOARDS_PATH = '/configuracoes/dashboards';
+export const DASHBOARDS_LABEL = 'Dashboards';
+
+export const PAINEIS_PATH = '/dashboards';
+export const PAINEIS_LABEL = 'Painéis';
+
+export const REGISTERED_SCREEN_CODES = [
+  '/',
+  PAINEIS_PATH,
+  REQUISICAO_PATH,
+  REQUISICAO_BETA_PATH,
+  REQUISICAO_AJUSTE_FINANCEIRO_PATH,
+  '/erp/consultas',
+  '/configuracoes',
+  USUARIOS_ERP_PATH,
+  SCRIPTS_PATH,
+  FONTES_DADOS_PATH,
+  CONSULTAS_SQL_PATH,
+  VISOES_DADOS_PATH,
+  CARDS_PATH,
+  DASHBOARDS_PATH,
+] as const;
+
+export const MODULE_MENU_KEY_SEPARATOR = '|';
+
+export function moduleMenuKey(moduleCode: string): string {
+  return `module:${moduleCode}`;
+}
+
+export function moduleScreenMenuKey(moduleCode: string, screenCode: string): string {
+  return `${moduleCode}${MODULE_MENU_KEY_SEPARATOR}${screenCode}`;
+}
+
+export function screenCodeFromMenuKey(key: string): string {
+  const separator = key.indexOf(MODULE_MENU_KEY_SEPARATOR);
+  if (separator < 0) {
+    return key;
+  }
+  return key.slice(separator + 1);
+}
+
+function moduleIcon(code: string): ReactNode {
+  if (code === 'compras') {
+    return <ShoppingCartOutlined />;
+  }
+  if (code === 'configuracoes') {
+    return <SettingOutlined />;
+  }
+  return <AppstoreOutlined />;
+}
+
+function screenIcon(code: string): ReactNode {
+  switch (code) {
+    case REQUISICAO_PATH:
+      return <FileTextOutlined />;
+    case REQUISICAO_BETA_PATH:
+      return <ExperimentOutlined />;
+    case REQUISICAO_AJUSTE_FINANCEIRO_PATH:
+      return <PartitionOutlined />;
+    case '/configuracoes':
+      return <SettingOutlined />;
+    case USUARIOS_ERP_PATH:
+      return <TeamOutlined />;
+    case SCRIPTS_PATH:
+      return <CodeOutlined />;
+    case FONTES_DADOS_PATH:
+      return <ApiOutlined />;
+    case CONSULTAS_SQL_PATH:
+      return <ConsoleSqlOutlined />;
+    case VISOES_DADOS_PATH:
+      return <BlockOutlined />;
+    case CARDS_PATH:
+      return <AppstoreOutlined />;
+    case DASHBOARDS_PATH:
+      return <DashboardOutlined />;
+    default:
+      return <FileTextOutlined />;
+  }
+}
+
+export function buildMenuItems(modules: MenuModule[] | undefined): MenuItem[] {
+  const moduleItems: MenuItem[] = (modules ?? [])
+    .filter((module) => module.screens.length > 0)
+    .map((module) => ({
+      key: moduleMenuKey(module.code),
+      icon: moduleIcon(module.code),
+      label: module.nome,
+      children: module.screens.map((screen) => ({
+        key: moduleScreenMenuKey(module.code, screen.code),
+        icon: screenIcon(screen.code),
+        label: screen.nome,
+      })),
+    }));
+
+  return [
+  {
+    key: '/',
+    icon: <HomeOutlined />,
+    label: 'Início',
+  },
+  {
+    key: PAINEIS_PATH,
+    icon: <DashboardOutlined />,
+    label: PAINEIS_LABEL,
+  },
+  ...moduleItems,
+];
+}
