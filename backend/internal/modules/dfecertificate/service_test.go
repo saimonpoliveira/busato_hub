@@ -3,6 +3,7 @@ package dfecertificate
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"testing"
 
 	"github.com/busato/hub/backend/internal/dto"
@@ -83,6 +84,24 @@ func TestUpdateKeepsFileAndPasswordWhenOmitted(t *testing.T) {
 	}
 }
 
+func TestDeleteRejeitaCertificadoVinculado(t *testing.T) {
+	db := setupCertificateDB(t)
+	service := NewService(NewRepository(db), newTestCipher(t))
+	ctx := context.Background()
+	created, err := service.Create(ctx, dto.DfeCertificateWriteRequest{
+		Apelido: "Matriz", FileName: "a.pfx", FileContent: base64.StdEncoding.EncodeToString([]byte("pfx")), Senha: "senha",
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO z_dfe_empresa_certificado (empresa_id, certificado_id, tipo_dfe, ambiente) VALUES (1, ?, 'nfe', 'producao')`, created.ID); err != nil {
+		t.Fatalf("vincular: %v", err)
+	}
+	if _, err := service.Delete(ctx, created.ID); !errors.Is(err, ErrCertificadoEmUso) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
 func setupCertificateDB(t *testing.T) *sqlx.DB {
 	t.Helper()
 	db, err := sqlx.Connect("sqlite", "file:"+t.Name()+"?mode=memory&cache=shared")
@@ -96,7 +115,21 @@ func setupCertificateDB(t *testing.T) *sqlx.DB {
 			file_name TEXT NOT NULL,
 			file_content TEXT NOT NULL,
 			password TEXT NOT NULL
-		)
+		);
+		CREATE TABLE z_dfe_empresa_certificado (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			empresa_id INTEGER NOT NULL,
+			certificado_id INTEGER NOT NULL,
+			tipo_dfe TEXT NOT NULL,
+			ambiente TEXT NOT NULL
+		);
+		CREATE TABLE z_dfe_produtor_certificado (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			produtor_id INTEGER NOT NULL,
+			certificado_id INTEGER NOT NULL,
+			tipo_dfe TEXT NOT NULL,
+			ambiente TEXT NOT NULL
+		);
 	`); err != nil {
 		t.Fatalf("criar tabela: %v", err)
 	}

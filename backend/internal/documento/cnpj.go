@@ -1,5 +1,36 @@
 package documento
 
+import "fmt"
+
+const (
+	CPF  = "cpf"
+	CNPJ = "cnpj"
+)
+
+// ValidarCPF aceita o número com ou sem máscara.
+func ValidarCPF(valor string) bool {
+	digitos := somenteDigitos(valor)
+	if len(digitos) != 11 || todosIguais(digitos) {
+		return false
+	}
+	dv1 := digitoMod11(digitos[:9], pesoDecrescente(10, 9))
+	dv2 := digitoMod11(digitos[:10], pesoDecrescente(11, 10))
+	return digitos[9] == dv1 && digitos[10] == dv2
+}
+
+// Classificar devolve o tipo e os dígitos de um CPF ou CNPJ válido.
+func Classificar(valor string) (tipo, digitos string, err error) {
+	digitos = somenteDigitos(valor)
+	switch {
+	case ValidarCPF(digitos):
+		return CPF, digitos, nil
+	case ValidarCNPJ(digitos):
+		return CNPJ, digitos, nil
+	default:
+		return "", "", fmt.Errorf("cpf ou cnpj inválido")
+	}
+}
+
 // ValidarCNPJ aceita o número com ou sem máscara.
 func ValidarCNPJ(valor string) bool {
 	digitos := somenteDigitos(valor)
@@ -37,6 +68,14 @@ func todosIguais(digitos string) bool {
 		}
 	}
 	return true
+}
+
+func pesoDecrescente(inicio, quantidade int) []int {
+	pesos := make([]int, quantidade)
+	for i := 0; i < quantidade; i++ {
+		pesos[i] = inicio - i
+	}
+	return pesos
 }
 
 func digitoMod11(digitos string, pesos []int) byte {

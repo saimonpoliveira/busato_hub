@@ -10,6 +10,7 @@ var (
 	ErrArquivoMuitoGrande = errors.New("arquivo deve ter no máximo 2 MB")
 	ErrSenhaObrigatoria   = errors.New("senha é obrigatória")
 	ErrSenhaMuitoLonga    = errors.New("senha deve ter no máximo 200 caracteres")
+	ErrCertificadoEmUso   = errors.New("certificado vinculado a uma empresa ou produtor")
 )
 
 func isValidationError(err error) bool {
@@ -19,5 +20,6 @@ func isValidationError(err error) bool {
 		errors.Is(err, ErrArquivoInvalido) ||
 		errors.Is(err, ErrArquivoMuitoGrande) ||
 		errors.Is(err, ErrSenhaObrigatoria) ||
-		errors.Is(err, ErrSenhaMuitoLonga)
+		errors.Is(err, ErrSenhaMuitoLonga) ||
+		errors.Is(err, ErrCertificadoEmUso)
 }

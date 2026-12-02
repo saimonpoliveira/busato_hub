@@ -95,6 +95,20 @@ func (s *Service) Update(ctx context.Context, id int, req dto.DfeCertificateWrit
 }
 
 func (s *Service) Delete(ctx context.Context, id int) (bool, error) {
+	current, err := s.repo.Get(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	if current == nil {
+		return false, nil
+	}
+	used, err := s.repo.InUse(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	if used {
+		return false, ErrCertificadoEmUso
+	}
 	return s.repo.Delete(ctx, id)
 }
 

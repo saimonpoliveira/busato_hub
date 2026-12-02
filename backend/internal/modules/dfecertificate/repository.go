@@ -124,6 +124,18 @@ func (r *Repository) Update(ctx context.Context, item storedCertificate) (bool, 
 	return affected > 0, nil
 }
 
+func (r *Repository) InUse(ctx context.Context, id int) (bool, error) {
+	var count int
+	if err := r.db.GetContext(ctx, &count, `
+		SELECT
+			(SELECT COUNT(*) FROM z_dfe_empresa_certificado WHERE certificado_id = ?) +
+			(SELECT COUNT(*) FROM z_dfe_produtor_certificado WHERE certificado_id = ?)
+	`, id, id); err != nil {
+		return false, fmt.Errorf("verificar uso do certificado: %w", err)
+	}
+	return count > 0, nil
+}
+
 func (r *Repository) Delete(ctx context.Context, id int) (bool, error) {
 	result, err := r.db.ExecContext(ctx, `DELETE FROM z_dfe_certificate WHERE id = ?`, id)
 	if err != nil {

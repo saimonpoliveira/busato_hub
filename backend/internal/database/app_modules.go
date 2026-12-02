@@ -50,11 +50,12 @@ var appModuleSeeds = []appModuleSeed{
 	{
 		id:        3,
 		code:      "monitor-dfe",
-		nome:      "Monitor DFe",
+		nome:      "Monitor DF-e",
 		sortOrder: 3,
 		screens: []appModuleScreenSeed{
-			{code: "/monitor-dfe/empresas", sortOrder: 1},
-			{code: "/monitor-dfe/certificados", sortOrder: 2},
+			{code: "/monitor-dfe/consulta", sortOrder: 1},
+			{code: "/monitor-dfe/empresas", sortOrder: 2},
+			{code: "/monitor-dfe/certificados", sortOrder: 3},
 		},
 	},
 }

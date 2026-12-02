@@ -44,7 +44,7 @@ func TestControlMigrationWithoutStaging(t *testing.T) {
 		t.Fatalf("user_preferences deveria existir")
 	}
 
-	for _, table := range []string{"app_screens", "app_modules", "app_module_screens", "user_screen_access", "user_screen_policy", "z_scripts", "z_datasource", "z_datasource_property", "z_properties_datasource", "z_dataview", "z_dataview_step", "z_dataview_step_field", "z_dataview_step_condition", "z_card", "z_dashboard", "z_widget", "z_dfe_certificate", "z_dfe_empresa"} {
+	for _, table := range []string{"app_screens", "app_modules", "app_module_screens", "user_screen_access", "user_screen_policy", "z_scripts", "z_datasource", "z_datasource_property", "z_properties_datasource", "z_dataview", "z_dataview_step", "z_dataview_step_field", "z_dataview_step_condition", "z_card", "z_dashboard", "z_widget", "z_dfe_certificate", "z_dfe_empresa", "z_dfe_produtor", "z_dfe_empresa_certificado", "z_dfe_produtor_certificado"} {
 		err = db.Get(&count, `
 			SELECT COUNT(*) FROM sqlite_master
 			WHERE type = 'table' AND name = ?
@@ -98,10 +98,26 @@ func TestControlMigrationWithoutStaging(t *testing.T) {
 		INNER JOIN app_modules m ON m.id = ms.module_id
 		WHERE m.code = 'monitor-dfe'
 	`); err != nil {
-		t.Fatalf("contar telas de Monitor DFe: %v", err)
+		t.Fatalf("contar telas de Monitor DF-e: %v", err)
 	}
-	if dfeScreens != 2 {
-		t.Fatalf("Monitor DFe deveria agrupar Empresas e Certificado, obteve %d", dfeScreens)
+	if dfeScreens != 3 {
+		t.Fatalf("Monitor DF-e deveria agrupar Consulta DF-e, Empresas e Certificado, obteve %d", dfeScreens)
+	}
+
+	var moduleName, firstScreen string
+	if err := db.QueryRow(`
+		SELECT m.nome, s.code
+		FROM app_modules m
+		INNER JOIN app_module_screens ms ON ms.module_id = m.id
+		INNER JOIN app_screens s ON s.id = ms.screen_id
+		WHERE m.code = 'monitor-dfe'
+		ORDER BY ms.sort_order
+		LIMIT 1
+	`).Scan(&moduleName, &firstScreen); err != nil {
+		t.Fatalf("ler menu do Monitor DF-e: %v", err)
+	}
+	if moduleName != "Monitor DF-e" || firstScreen != "/monitor-dfe/consulta" {
+		t.Fatalf("menu = %s / %s", moduleName, firstScreen)
 	}
 }
 

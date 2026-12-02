@@ -63,12 +63,50 @@ CREATE TABLE IF NOT EXISTS z_dfe_empresa (
 	cnpj               TEXT,
 	uf                 TEXT NOT NULL,
 	inscricao_estadual TEXT NOT NULL DEFAULT '',
-	ativo              INTEGER NOT NULL DEFAULT 1
+	ativo              INTEGER NOT NULL DEFAULT 1,
+	datasource_id      INTEGER,
+	FOREIGN KEY (datasource_id) REFERENCES z_datasource(id)
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS z_dfe_empresa_cnpj
 	ON z_dfe_empresa(cnpj)
 	WHERE cnpj IS NOT NULL AND cnpj <> '';
+
+CREATE TABLE IF NOT EXISTS z_dfe_produtor (
+	id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+	empresa_id         INTEGER NOT NULL,
+	nome               TEXT NOT NULL,
+	documento          TEXT NOT NULL,
+	tipo_documento     TEXT NOT NULL,
+	inscricao_estadual TEXT NOT NULL,
+	ativo              INTEGER NOT NULL DEFAULT 1,
+	FOREIGN KEY (empresa_id) REFERENCES z_dfe_empresa(id)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS z_dfe_produtor_documento
+	ON z_dfe_produtor(empresa_id, documento);
+
+CREATE TABLE IF NOT EXISTS z_dfe_empresa_certificado (
+	id             INTEGER PRIMARY KEY AUTOINCREMENT,
+	empresa_id     INTEGER NOT NULL,
+	certificado_id INTEGER NOT NULL,
+	tipo_dfe       TEXT NOT NULL,
+	ambiente       TEXT NOT NULL,
+	UNIQUE (empresa_id, tipo_dfe, ambiente),
+	FOREIGN KEY (empresa_id) REFERENCES z_dfe_empresa(id) ON DELETE CASCADE,
+	FOREIGN KEY (certificado_id) REFERENCES z_dfe_certificate(id)
+);
+
+CREATE TABLE IF NOT EXISTS z_dfe_produtor_certificado (
+	id             INTEGER PRIMARY KEY AUTOINCREMENT,
+	produtor_id    INTEGER NOT NULL,
+	certificado_id INTEGER NOT NULL,
+	tipo_dfe       TEXT NOT NULL,
+	ambiente       TEXT NOT NULL,
+	UNIQUE (produtor_id, tipo_dfe, ambiente),
+	FOREIGN KEY (produtor_id) REFERENCES z_dfe_produtor(id) ON DELETE CASCADE,
+	FOREIGN KEY (certificado_id) REFERENCES z_dfe_certificate(id)
+);
 
 CREATE TABLE IF NOT EXISTS z_dfe_certificate (
 	id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -318,6 +356,28 @@ func migrateControl(db *sqlx.DB) error {
 	}
 	if err := migrateControlAccessData(db); err != nil {
 		return err
+	}
+	if err := migrateDfeEmpresaDatasource(db); err != nil {
+		return err
+	}
+	return nil
+}
+
+func migrateDfeEmpresaDatasource(db *sqlx.DB) error {
+	var count int
+	if err := db.Get(&count, `
+		SELECT COUNT(*) FROM pragma_table_info('z_dfe_empresa') WHERE name = 'datasource_id'
+	`); err != nil {
+		return fmt.Errorf("verificar base DF-e da empresa: %w", err)
+	}
+	if count > 0 {
+		return nil
+	}
+	if _, err := db.Exec(`
+		ALTER TABLE z_dfe_empresa
+		ADD COLUMN datasource_id INTEGER REFERENCES z_datasource(id)
+	`); err != nil {
+		return fmt.Errorf("adicionar base DF-e da empresa: %w", err)
 	}
 	return nil
 }

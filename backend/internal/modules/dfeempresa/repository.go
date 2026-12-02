@@ -55,9 +55,11 @@ func (r *Repository) List(ctx context.Context, params ListParams) ([]dto.DfeEmpr
 	}
 
 	query := `
-		SELECT id, tipo, nome, nome_fantasia, IFNULL(cnpj, '') AS cnpj, uf, inscricao_estadual, ativo
-		FROM z_dfe_empresa` + where + `
-		ORDER BY nome, id
+		SELECT e.id, e.tipo, e.nome, e.nome_fantasia, IFNULL(e.cnpj, '') AS cnpj, e.uf,
+			e.inscricao_estadual, e.ativo, e.datasource_id, IFNULL(d.name, '') AS datasource_name
+		FROM z_dfe_empresa e
+		LEFT JOIN z_datasource d ON d.id = e.datasource_id` + where + `
+		ORDER BY e.nome, e.id
 		LIMIT ? OFFSET ?`
 	args := append(append([]any{}, filterArgs...), pageSize, offset)
 
@@ -75,9 +77,11 @@ func (r *Repository) List(ctx context.Context, params ListParams) ([]dto.DfeEmpr
 func (r *Repository) Get(ctx context.Context, id int) (*dto.DfeEmpresa, error) {
 	var row empresaRow
 	err := r.db.GetContext(ctx, &row, `
-		SELECT id, tipo, nome, nome_fantasia, IFNULL(cnpj, '') AS cnpj, uf, inscricao_estadual, ativo
-		FROM z_dfe_empresa
-		WHERE id = ?
+		SELECT e.id, e.tipo, e.nome, e.nome_fantasia, IFNULL(e.cnpj, '') AS cnpj, e.uf,
+			e.inscricao_estadual, e.ativo, e.datasource_id, IFNULL(d.name, '') AS datasource_name
+		FROM z_dfe_empresa e
+		LEFT JOIN z_datasource d ON d.id = e.datasource_id
+		WHERE e.id = ?
 	`, id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -90,18 +94,20 @@ func (r *Repository) Get(ctx context.Context, id int) (*dto.DfeEmpresa, error) {
 }
 
 type empresaRow struct {
-	ID                int    `db:"id"`
-	Tipo              string `db:"tipo"`
-	Nome              string `db:"nome"`
-	NomeFantasia      string `db:"nome_fantasia"`
-	CNPJ              string `db:"cnpj"`
-	UF                string `db:"uf"`
-	InscricaoEstadual string `db:"inscricao_estadual"`
-	Ativo             int    `db:"ativo"`
+	ID                int           `db:"id"`
+	Tipo              string        `db:"tipo"`
+	Nome              string        `db:"nome"`
+	NomeFantasia      string        `db:"nome_fantasia"`
+	CNPJ              string        `db:"cnpj"`
+	UF                string        `db:"uf"`
+	InscricaoEstadual string        `db:"inscricao_estadual"`
+	Ativo             int           `db:"ativo"`
+	DatasourceID      sql.NullInt64 `db:"datasource_id"`
+	DatasourceName    string        `db:"datasource_name"`
 }
 
 func (row empresaRow) toDTO() dto.DfeEmpresa {
-	return dto.DfeEmpresa{
+	item := dto.DfeEmpresa{
 		ID:                row.ID,
 		Tipo:              row.Tipo,
 		Nome:              row.Nome,
@@ -110,7 +116,13 @@ func (row empresaRow) toDTO() dto.DfeEmpresa {
 		UF:                row.UF,
 		InscricaoEstadual: row.InscricaoEstadual,
 		Ativo:             row.Ativo == 1,
+		DatasourceName:    row.DatasourceName,
 	}
+	if row.DatasourceID.Valid {
+		id := int(row.DatasourceID.Int64)
+		item.DatasourceID = &id
+	}
+	return item
 }
 
 func (r *Repository) CNPJExists(ctx context.Context, cnpj string, excludeID int) (bool, error) {
@@ -129,9 +141,9 @@ func (r *Repository) CNPJExists(ctx context.Context, cnpj string, excludeID int)
 
 func (r *Repository) Create(ctx context.Context, item dto.DfeEmpresa) (*dto.DfeEmpresa, error) {
 	result, err := r.db.ExecContext(ctx, `
-		INSERT INTO z_dfe_empresa (tipo, nome, nome_fantasia, cnpj, uf, inscricao_estadual, ativo)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
-	`, item.Tipo, item.Nome, item.NomeFantasia, nullIfEmpty(item.CNPJ), item.UF, item.InscricaoEstadual, boolInt(item.Ativo))
+		INSERT INTO z_dfe_empresa (tipo, nome, nome_fantasia, cnpj, uf, inscricao_estadual, ativo, datasource_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+	`, item.Tipo, item.Nome, item.NomeFantasia, nullIfEmpty(item.CNPJ), item.UF, item.InscricaoEstadual, boolInt(item.Ativo), item.DatasourceID)
 	if err != nil {
 		return nil, fmt.Errorf("criar empresa: %w", err)
 	}
@@ -145,9 +157,9 @@ func (r *Repository) Create(ctx context.Context, item dto.DfeEmpresa) (*dto.DfeE
 func (r *Repository) Update(ctx context.Context, item dto.DfeEmpresa) (bool, error) {
 	result, err := r.db.ExecContext(ctx, `
 		UPDATE z_dfe_empresa
-		SET nome = ?, nome_fantasia = ?, cnpj = ?, uf = ?, inscricao_estadual = ?, ativo = ?
+		SET nome = ?, nome_fantasia = ?, cnpj = ?, uf = ?, inscricao_estadual = ?, ativo = ?, datasource_id = ?
 		WHERE id = ?
-	`, item.Nome, item.NomeFantasia, nullIfEmpty(item.CNPJ), item.UF, item.InscricaoEstadual, boolInt(item.Ativo), item.ID)
+	`, item.Nome, item.NomeFantasia, nullIfEmpty(item.CNPJ), item.UF, item.InscricaoEstadual, boolInt(item.Ativo), item.DatasourceID, item.ID)
 	if err != nil {
 		return false, fmt.Errorf("atualizar empresa: %w", err)
 	}
@@ -159,12 +171,23 @@ func (r *Repository) Update(ctx context.Context, item dto.DfeEmpresa) (bool, err
 }
 
 func (r *Repository) Delete(ctx context.Context, id int) (bool, error) {
-	result, err := r.db.ExecContext(ctx, `DELETE FROM z_dfe_empresa WHERE id = ?`, id)
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("iniciar exclusão da empresa: %w", err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM z_dfe_empresa_certificado WHERE empresa_id = ?`, id); err != nil {
+		return false, fmt.Errorf("excluir certificados da empresa: %w", err)
+	}
+	result, err := tx.ExecContext(ctx, `DELETE FROM z_dfe_empresa WHERE id = ?`, id)
 	if err != nil {
 		return false, fmt.Errorf("excluir empresa: %w", err)
 	}
 	affected, err := result.RowsAffected()
 	if err != nil {
+		return false, fmt.Errorf("confirmar exclusão da empresa: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
 		return false, fmt.Errorf("confirmar exclusão da empresa: %w", err)
 	}
 	return affected > 0, nil

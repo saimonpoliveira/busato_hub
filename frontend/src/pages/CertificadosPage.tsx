@@ -9,7 +9,7 @@ export function CertificadosPage() {
     <div className="page-fill-height">
       <Title level={2} style={{ marginBottom: 4 }}>Certificado</Title>
       <Paragraph type="secondary">
-        Cadastre os certificados digitais usados pelo Monitor DFe. Informe o apelido, o arquivo e a senha.
+        Cadastre os certificados digitais usados pelo Monitor DF-e. Informe o apelido, o arquivo e a senha.
       </Paragraph>
 
       <CrudPage config={certificadosConfig} compact fillHeight />

@@ -1,6 +1,7 @@
 package dfeempresa
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -23,6 +24,14 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	g.POST("", h.Create)
 	g.PUT("/:id", h.Update)
 	g.DELETE("/:id", h.Delete)
+	g.GET("/:id/produtores", h.ListProdutores)
+	g.POST("/:id/produtores", h.CreateProdutor)
+	g.PUT("/:id/produtores/:produtorId", h.UpdateProdutor)
+	g.DELETE("/:id/produtores/:produtorId", h.DeleteProdutor)
+	g.GET("/:id/certificados", h.ListEmpresaVinculos)
+	g.PUT("/:id/certificados", h.SetEmpresaVinculos)
+	g.GET("/:id/produtores/:produtorId/certificados", h.ListProdutorVinculos)
+	g.PUT("/:id/produtores/:produtorId/certificados", h.SetProdutorVinculos)
 }
 
 func (h *Handler) List(c *gin.Context) {
@@ -109,7 +118,7 @@ func (h *Handler) Delete(c *gin.Context) {
 	}
 	ok, err := h.service.Delete(c.Request.Context(), id)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, dto.MessageResponse{Message: err.Error()})
+		writeError(c, err)
 		return
 	}
 	if !ok {
@@ -119,10 +128,159 @@ func (h *Handler) Delete(c *gin.Context) {
 	c.JSON(http.StatusOK, dto.MessageResponse{Message: "empresa excluída"})
 }
 
-func writeError(c *gin.Context, err error) {
-	if isValidationError(err) {
+func (h *Handler) ListProdutores(c *gin.Context) {
+	empresaID, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	items, err := h.service.ListProdutores(c.Request.Context(), empresaID)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, dto.PaginatedResponse[dto.DfeProdutor]{Items: items, Total: len(items)})
+}
+
+func (h *Handler) CreateProdutor(c *gin.Context) {
+	empresaID, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	var req dto.DfeProdutorWriteRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, dto.MessageResponse{Message: err.Error()})
 		return
 	}
-	c.JSON(http.StatusInternalServerError, dto.MessageResponse{Message: err.Error()})
+	item, err := h.service.CreateProdutor(c.Request.Context(), empresaID, req)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, item)
+}
+
+func (h *Handler) UpdateProdutor(c *gin.Context) {
+	empresaID, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	produtorID, ok := pathID(c, "produtorId")
+	if !ok {
+		return
+	}
+	var req dto.DfeProdutorWriteRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, dto.MessageResponse{Message: err.Error()})
+		return
+	}
+	item, err := h.service.UpdateProdutor(c.Request.Context(), empresaID, produtorID, req)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, item)
+}
+
+func (h *Handler) DeleteProdutor(c *gin.Context) {
+	empresaID, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	produtorID, ok := pathID(c, "produtorId")
+	if !ok {
+		return
+	}
+	if err := h.service.DeleteProdutor(c.Request.Context(), empresaID, produtorID); err != nil {
+		writeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, dto.MessageResponse{Message: "produtor excluído"})
+}
+
+func (h *Handler) ListEmpresaVinculos(c *gin.Context) {
+	empresaID, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	items, err := h.service.ListEmpresaVinculos(c.Request.Context(), empresaID)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, dto.PaginatedResponse[dto.DfeVinculo]{Items: items, Total: len(items)})
+}
+
+func (h *Handler) SetEmpresaVinculos(c *gin.Context) {
+	empresaID, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	var req dto.DfeVinculoWriteRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, dto.MessageResponse{Message: err.Error()})
+		return
+	}
+	if err := h.service.SetEmpresaVinculos(c.Request.Context(), empresaID, req); err != nil {
+		writeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, dto.MessageResponse{Message: "certificados associados"})
+}
+
+func (h *Handler) ListProdutorVinculos(c *gin.Context) {
+	empresaID, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	produtorID, ok := pathID(c, "produtorId")
+	if !ok {
+		return
+	}
+	items, err := h.service.ListProdutorVinculos(c.Request.Context(), empresaID, produtorID)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, dto.PaginatedResponse[dto.DfeVinculo]{Items: items, Total: len(items)})
+}
+
+func (h *Handler) SetProdutorVinculos(c *gin.Context) {
+	empresaID, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	produtorID, ok := pathID(c, "produtorId")
+	if !ok {
+		return
+	}
+	var req dto.DfeVinculoWriteRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, dto.MessageResponse{Message: err.Error()})
+		return
+	}
+	if err := h.service.SetProdutorVinculos(c.Request.Context(), empresaID, produtorID, req); err != nil {
+		writeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, dto.MessageResponse{Message: "certificados associados"})
+}
+
+func pathID(c *gin.Context, name string) (int, bool) {
+	id, err := strconv.Atoi(c.Param(name))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, dto.MessageResponse{Message: "id inválido"})
+		return 0, false
+	}
+	return id, true
+}
+
+func writeError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, ErrEmpresaNaoEncontrada), errors.Is(err, ErrProdutorNaoEncontrado):
+		c.JSON(http.StatusNotFound, dto.MessageResponse{Message: err.Error()})
+	case isValidationError(err):
+		c.JSON(http.StatusBadRequest, dto.MessageResponse{Message: err.Error()})
+	default:
+		c.JSON(http.StatusInternalServerError, dto.MessageResponse{Message: err.Error()})
+	}
 }

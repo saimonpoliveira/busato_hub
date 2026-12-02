@@ -123,6 +123,10 @@ func (h *Handler) Delete(c *gin.Context) {
 
 	ok, err := h.service.Delete(c.Request.Context(), id)
 	if err != nil {
+		if isValidationError(err) {
+			c.JSON(http.StatusBadRequest, dto.MessageResponse{Message: err.Error()})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, dto.MessageResponse{Message: err.Error()})
 		return
 	}

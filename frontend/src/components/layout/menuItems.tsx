@@ -7,6 +7,7 @@ import {
   ConsoleSqlOutlined,
   DashboardOutlined,
   ExperimentOutlined,
+  FileSearchOutlined,
   FileTextOutlined,
   HomeOutlined,
   PartitionOutlined,
@@ -73,6 +74,9 @@ export const EMPRESAS_LABEL = 'Empresas';
 export const CERTIFICADOS_PATH = '/monitor-dfe/certificados';
 export const CERTIFICADOS_LABEL = 'Certificado';
 
+export const CONSULTA_DFE_PATH = '/monitor-dfe/consulta';
+export const CONSULTA_DFE_LABEL = 'Consulta DF-e';
+
 export const REGISTERED_SCREEN_CODES = [
   '/',
   PAINEIS_PATH,
@@ -90,6 +94,7 @@ export const REGISTERED_SCREEN_CODES = [
   DASHBOARDS_PATH,
   CERTIFICADOS_PATH,
   EMPRESAS_PATH,
+  CONSULTA_DFE_PATH,
 ] as const;
 
 export const MODULE_MENU_KEY_SEPARATOR = '|';
@@ -151,6 +156,8 @@ function screenIcon(code: string): ReactNode {
       return <SafetyCertificateOutlined />;
     case EMPRESAS_PATH:
       return <BankOutlined />;
+    case CONSULTA_DFE_PATH:
+      return <FileSearchOutlined />;
     default:
       return <FileTextOutlined />;
   }
