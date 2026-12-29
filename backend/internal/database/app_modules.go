@@ -58,6 +58,15 @@ var appModuleSeeds = []appModuleSeed{
 			{code: "/monitor-dfe/certificados", sortOrder: 3},
 		},
 	},
+	{
+		id:        4,
+		code:      "estoque",
+		nome:      "Estoque",
+		sortOrder: 4,
+		screens: []appModuleScreenSeed{
+			{code: "/estoque/consulta-multi-empresa", sortOrder: 1},
+		},
+	},
 }
 
 func seedAppModules(db *sqlx.DB) error {

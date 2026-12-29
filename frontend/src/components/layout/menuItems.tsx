@@ -15,6 +15,7 @@ import {
   SettingOutlined,
   ShoppingCartOutlined,
   TeamOutlined,
+  InboxOutlined,
 } from '@ant-design/icons';
 import type { MenuProps } from 'antd';
 import type { ReactNode } from 'react';
@@ -77,6 +78,9 @@ export const CERTIFICADOS_LABEL = 'Certificado';
 export const CONSULTA_DFE_PATH = '/monitor-dfe/consulta';
 export const CONSULTA_DFE_LABEL = 'Consulta DF-e';
 
+export const CONSULTA_ESTOQUE_MULTI_PATH = '/estoque/consulta-multi-empresa';
+export const CONSULTA_ESTOQUE_MULTI_LABEL = 'Consulta estoque multi-empresa';
+
 export const REGISTERED_SCREEN_CODES = [
   '/',
   PAINEIS_PATH,
@@ -95,6 +99,7 @@ export const REGISTERED_SCREEN_CODES = [
   CERTIFICADOS_PATH,
   EMPRESAS_PATH,
   CONSULTA_DFE_PATH,
+  CONSULTA_ESTOQUE_MULTI_PATH,
 ] as const;
 
 export const MODULE_MENU_KEY_SEPARATOR = '|';
@@ -124,6 +129,9 @@ function moduleIcon(code: string): ReactNode {
   }
   if (code === 'monitor-dfe') {
     return <SafetyCertificateOutlined />;
+  }
+  if (code === 'estoque') {
+    return <InboxOutlined />;
   }
   return <AppstoreOutlined />;
 }
@@ -158,6 +166,8 @@ function screenIcon(code: string): ReactNode {
       return <BankOutlined />;
     case CONSULTA_DFE_PATH:
       return <FileSearchOutlined />;
+    case CONSULTA_ESTOQUE_MULTI_PATH:
+      return <InboxOutlined />;
     default:
       return <FileTextOutlined />;
   }

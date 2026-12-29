@@ -119,6 +119,19 @@ func TestControlMigrationWithoutStaging(t *testing.T) {
 	if moduleName != "Monitor DF-e" || firstScreen != "/monitor-dfe/consulta" {
 		t.Fatalf("menu = %s / %s", moduleName, firstScreen)
 	}
+
+	var estoqueScreens int
+	if err := db.Get(&estoqueScreens, `
+		SELECT COUNT(*)
+		FROM app_module_screens ms
+		INNER JOIN app_modules m ON m.id = ms.module_id
+		WHERE m.code = 'estoque'
+	`); err != nil {
+		t.Fatalf("contar telas de Estoque: %v", err)
+	}
+	if estoqueScreens != 1 {
+		t.Fatalf("Estoque deveria ter a consulta multi-empresa, obteve %d", estoqueScreens)
+	}
 }
 
 // Tabela legada usada apenas no teste de remoção.

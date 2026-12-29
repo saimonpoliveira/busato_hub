@@ -33,6 +33,7 @@ var appScreenSeeds = []appScreenSeed{
 	{id: 15, code: "/monitor-dfe/certificados", modulo: 0, nome: "Certificado"},
 	{id: 16, code: "/monitor-dfe/empresas", modulo: 0, nome: "Empresas"},
 	{id: 17, code: "/monitor-dfe/consulta", modulo: 0, nome: "Consulta DF-e"},
+	{id: 18, code: "/estoque/consulta-multi-empresa", modulo: 0, nome: "Consulta estoque multi-empresa"},
 }
 
 func migrateAppScreensSchema(db *sqlx.DB) error {
