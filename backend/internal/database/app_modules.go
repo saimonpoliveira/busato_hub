@@ -21,6 +21,16 @@ type appModuleScreenSeed struct {
 
 var appModuleSeeds = []appModuleSeed{
 	{
+		id:        5,
+		code:      "principal",
+		nome:      "Principal",
+		sortOrder: 0,
+		screens: []appModuleScreenSeed{
+			{code: "/", sortOrder: 1},
+			{code: "/dashboards", sortOrder: 2},
+		},
+	},
+	{
 		id:        1,
 		code:      "compras",
 		nome:      "Compras",

@@ -20,6 +20,8 @@ func NewHandler(service *Service) *Handler {
 
 func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.GET("/estoque-consulta-multi", h.List)
+	rg.GET("/estoque-consulta-multi/exportar", h.Exportar)
+	rg.GET("/estoque-consulta-multi/detalhes", h.Detalhes)
 	rg.GET("/estoque-consulta-multi/grupos", h.Grupos)
 	rg.GET("/estoque-consulta-multi/subgrupos", h.Subgrupos)
 	rg.GET("/estoque-consulta-multi/almoxarifados", h.Almoxarifados)
@@ -36,11 +38,12 @@ func (h *Handler) List(c *gin.Context) {
 		PageSize:      pageSize,
 		Search:        c.Query("search"),
 		Situacao:      situacaoConsulta(c.Query("situacao")),
-		Saldo:         saldoConsulta(c.Query("saldo")),
+		Saldos:        saldosConsultaQuery(c.Query("saldos"), c.Query("saldo")),
 		Usuario:       usuarioID,
 		Grupos:        codigosConsulta(c.Query("grupos")),
 		Subgrupos:     codigosConsulta(c.Query("subgrupos")),
 		Almoxarifados: codigosConsulta(c.Query("almoxarifados")),
+		Visao:         visaoConsulta(c.Query("visao")),
 	})
 	if err != nil {
 		writeError(c, err)
@@ -52,6 +55,55 @@ func (h *Handler) List(c *gin.Context) {
 		Page:     page,
 		PageSize: pageSize,
 	})
+}
+
+func (h *Handler) Exportar(c *gin.Context) {
+	usuario, _ := c.Get("userID")
+	usuarioID, _ := usuario.(string)
+
+	visao := visaoConsulta(c.Query("visao"))
+	items, err := h.service.Export(c.Request.Context(), ListParams{
+		Search:        c.Query("search"),
+		Situacao:      situacaoConsulta(c.Query("situacao")),
+		Saldos:        saldosConsultaQuery(c.Query("saldos"), c.Query("saldo")),
+		Usuario:       usuarioID,
+		Grupos:        codigosConsulta(c.Query("grupos")),
+		Subgrupos:     codigosConsulta(c.Query("subgrupos")),
+		Almoxarifados: codigosConsulta(c.Query("almoxarifados")),
+		Visao:         visao,
+	})
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+
+	conteudo, err := planilhaEstoque(items, colunasExportacaoVisao(c.Query("colunas"), visao))
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	nome := "estoque-multi-empresa.xlsx"
+	if visao == "produtos" {
+		nome = "estoque-produtos.xlsx"
+	}
+	c.Header("Content-Disposition", `attachment; filename="`+nome+`"`)
+	c.Data(http.StatusOK, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", conteudo)
+}
+
+func (h *Handler) Detalhes(c *gin.Context) {
+	usuario, _ := c.Get("userID")
+	usuarioID, _ := usuario.(string)
+	produto := strings.TrimSpace(c.Query("produto"))
+	if !codigoProdutoSeguro(produto) {
+		c.JSON(http.StatusBadRequest, dto.MessageResponse{Message: "produto inválido"})
+		return
+	}
+	items, err := h.service.Detalhes(c.Request.Context(), usuarioID, produto)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"items": items})
 }
 
 func (h *Handler) Almoxarifados(c *gin.Context) {
@@ -98,13 +150,15 @@ func codigosConsulta(value string) []string {
 	return codigos
 }
 
-func saldoConsulta(value string) string {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "com_saldo", "pf", "fho":
-		return strings.ToLower(strings.TrimSpace(value))
-	default:
-		return "todos"
+func saldosConsultaQuery(saldos, saldo string) []string {
+	valor := strings.TrimSpace(saldos)
+	if valor == "" {
+		valor = strings.TrimSpace(saldo)
 	}
+	if valor == "" {
+		return nil
+	}
+	return strings.Split(valor, ",")
 }
 
 func situacaoConsulta(value string) string {

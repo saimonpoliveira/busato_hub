@@ -18,12 +18,16 @@ type ListParams struct {
 	Search         string
 	Situacao       string
 	Saldo          string
+	Saldos         []string
 	Usuario        string
 	FiltroAlmox    string
 	FiltroDatabase string
 	Grupos         []string
 	Subgrupos      []string
 	Almoxarifados  []string
+	Visao          string
+	Produto        string
+	DetalhesAlmox  bool
 }
 
 type saldoRow struct {
@@ -78,6 +82,9 @@ func (row saldoRow) toDTO() dto.EstoqueSaldo {
 }
 
 func listar(ctx context.Context, db *sqlx.DB, viewFrom string, params ListParams) ([]dto.EstoqueSaldo, int, error) {
+	if params.Visao == "produtos" {
+		return listarProdutos(ctx, db, viewFrom, params)
+	}
 	page := params.Page
 	if page < 1 {
 		page = 1
@@ -95,6 +102,31 @@ func listar(ctx context.Context, db *sqlx.DB, viewFrom string, params ListParams
 		return nil, 0, fmt.Errorf("contar saldo unificado: %w", err)
 	}
 
+	query, args := consultaSaldosSQL(viewFrom, where, args, params)
+	query += `
+		OFFSET @offset ROWS FETCH NEXT @limite ROWS ONLY`
+	args = append(args,
+		sql.Named("offset", (page-1)*pageSize),
+		sql.Named("limite", pageSize),
+	)
+
+	items, err := lerSaldos(ctx, db, query, args)
+	if err != nil {
+		return nil, 0, err
+	}
+	return items, total, nil
+}
+
+func listarTodos(ctx context.Context, db *sqlx.DB, viewFrom string, params ListParams) ([]dto.EstoqueSaldo, error) {
+	if params.Visao == "produtos" {
+		return listarTodosProdutos(ctx, db, viewFrom, params)
+	}
+	where, args := filtroConsulta(params)
+	query, args := consultaSaldosSQL(viewFrom, where, args, params)
+	return lerSaldos(ctx, db, query, args)
+}
+
+func consultaSaldosSQL(viewFrom, where string, args []any, params ListParams) (string, []any) {
 	query := fmt.Sprintf(`
 		SELECT
 			RTRIM(ISNULL(CPRODUTOS, '')) AS cprodutos,
@@ -112,26 +144,31 @@ func listar(ctx context.Context, db *sqlx.DB, viewFrom string, params ListParams
 		FROM %s v`, viewFrom) + where
 	ordem, ordemArgs := ordemConsulta(params)
 	query += `
-		ORDER BY ` + ordem + `
-		OFFSET @offset ROWS FETCH NEXT @limite ROWS ONLY`
-	args = append(args, ordemArgs...)
-	args = append(args,
-		sql.Named("offset", (page-1)*pageSize),
-		sql.Named("limite", pageSize),
-	)
+		ORDER BY ` + ordem
+	return query, append(args, ordemArgs...)
+}
 
+func lerSaldos(ctx context.Context, db *sqlx.DB, query string, args []any) ([]dto.EstoqueSaldo, error) {
 	var rows []saldoRow
 	if err := db.SelectContext(ctx, &rows, query, args...); err != nil {
-		return nil, 0, fmt.Errorf("listar saldo unificado: %w", err)
+		return nil, fmt.Errorf("listar saldo unificado: %w", err)
 	}
 	items := make([]dto.EstoqueSaldo, 0, len(rows))
 	for _, row := range rows {
 		items = append(items, row.toDTO())
 	}
-	return items, total, nil
+	return items, nil
 }
 
 func filtroConsulta(params ListParams) (string, []any) {
+	return filtroConsultaComSaldo(params, true)
+}
+
+func filtroConsultaBase(params ListParams) (string, []any) {
+	return filtroConsultaComSaldo(params, false)
+}
+
+func filtroConsultaComSaldo(params ListParams, incluirSaldo bool) (string, []any) {
 	clauses := make([]string, 0, 2)
 	args := []any{}
 	switch strings.ToLower(strings.TrimSpace(params.Situacao)) {
@@ -141,13 +178,12 @@ func filtroConsulta(params ListParams) (string, []any) {
 	default:
 		clauses = append(clauses, "ISNULL(INATIVO, 0) = 0")
 	}
-	switch strings.ToLower(strings.TrimSpace(params.Saldo)) {
-	case "com_saldo":
-		clauses = append(clauses, "ISNULL(SALDO_TOTAL, 0) <> 0")
-	case "pf":
-		clauses = append(clauses, "ISNULL(SALDO_PSGA, 0) <> 0")
-	case "fho":
-		clauses = append(clauses, "ISNULL(SALDO_FHO, 0) <> 0")
+	if incluirSaldo {
+		clauses = append(clauses, clausulasSaldo(params, "SALDO_TOTAL", "SALDO_PSGA", "SALDO_FHO")...)
+	}
+	if produto := strings.TrimSpace(params.Produto); produto != "" {
+		clauses = append(clauses, "RTRIM(CPRODUTOS) = @produto")
+		args = append(args, sql.Named("produto", produto))
 	}
 	if buscaSQL, buscaArgs := filtroBusca(params.Search); buscaSQL != "" {
 		clauses = append(clauses, buscaSQL)
@@ -168,6 +204,29 @@ func filtroConsulta(params ListParams) (string, []any) {
 		return "", args
 	}
 	return " WHERE " + strings.Join(clauses, " AND "), args
+}
+
+func saldosConsulta(params ListParams) []string {
+	valores := params.Saldos
+	if len(valores) == 0 && strings.TrimSpace(params.Saldo) != "" {
+		valores = []string{params.Saldo}
+	}
+	vistos := make(map[string]struct{}, len(valores))
+	saldos := make([]string, 0, len(valores))
+	for _, valor := range valores {
+		valor = strings.ToLower(strings.TrimSpace(valor))
+		switch valor {
+		case "com_saldo", "pf", "fho", "sem_saldo", "sem_pf", "sem_fho":
+		default:
+			continue
+		}
+		if _, ok := vistos[valor]; ok {
+			continue
+		}
+		vistos[valor] = struct{}{}
+		saldos = append(saldos, valor)
+	}
+	return saldos
 }
 
 func filtroBusca(search string) (string, []any) {
@@ -304,6 +363,18 @@ func codigosSeguros(valores []string) []string {
 		seguros = append(seguros, valor)
 	}
 	return seguros
+}
+
+func codigoProdutoSeguro(valor string) bool {
+	if valor == "" || len(valor) > 40 {
+		return false
+	}
+	for _, r := range valor {
+		if r < 32 {
+			return false
+		}
+	}
+	return true
 }
 
 func codigoGrupoSeguro(valor string) bool {

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Input, Pagination, Select, Spin, Typography } from 'antd';
-import type { ColDef, RowClassParams, RowStyle } from 'ag-grid-community';
+import { DownloadOutlined } from '@ant-design/icons';
+import { Alert, App, Button, Card, Input, Pagination, Radio, Select, Spin, Splitter, Typography } from 'antd';
+import type { ColDef, GridApi, GridReadyEvent, ICellRendererParams, RowClassParams, RowClickedEvent, RowStyle } from 'ag-grid-community';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client';
 import { getApiErrorMessage } from '../api/errors';
@@ -8,13 +9,60 @@ import { getPreferences, updatePreferences } from '../api/preferences';
 import { AgGridContainer } from '../components/grid/AgGridContainer';
 import { AgGridThemed } from '../components/grid/AgGridThemed';
 import { gridColumnWidth } from '../components/grid/gridColumnUtils';
+import {
+  hasStoredColumnVisibility,
+  loadHiddenColumnKeys,
+  saveHiddenColumnKeys,
+} from '../components/grid/gridColumnVisibility';
+import { loadColumnPinning, saveColumnPinningState } from '../components/grid/gridColumnState';
 import { useGridColumnVisibility } from '../components/grid/useGridColumnVisibility';
 import { formatDecimal } from '../utils/formatNumber';
 
 const { Title } = Typography;
 
-const COLUNAS_OCULTAS_PADRAO = ['grupo', 'valor_psga', 'valor_fho', 'valor_total'];
+const COLUNAS_OCULTAS_PADRAO = ['cprodutos', 'descricao', 'grupo', 'valor_psga', 'valor_fho', 'valor_total'];
+const STORAGE_COLUNAS_ALMOX = 'estoque:consulta-multi-empresa';
+const STORAGE_COLUNAS_PRODUTOS = 'estoque:consulta-multi-empresa-produtos';
+
+function aplicarPadraoProdutoCompleto(storageKey: string) {
+  const flag = `busato-hub-grid-cols-migrated:${storageKey}:produto-completo-padrao`;
+  if (localStorage.getItem(flag)) return;
+  localStorage.setItem(flag, '1');
+  if (hasStoredColumnVisibility(storageKey)) {
+    const hidden = loadHiddenColumnKeys(storageKey);
+    hidden.add('cprodutos');
+    hidden.add('descricao');
+    hidden.delete('produto_completo');
+    saveHiddenColumnKeys(storageKey, [...hidden]);
+  }
+  const pinning = loadColumnPinning(storageKey);
+  if (!pinning) return;
+  const left = (pinning.leftColIds ?? []).filter((key) => key !== 'cprodutos' && key !== 'descricao');
+  if (!left.includes('produto_completo')) left.unshift('produto_completo');
+  saveColumnPinningState(storageKey, left, pinning.rightColIds ?? []);
+}
+
+aplicarPadraoProdutoCompleto(STORAGE_COLUNAS_ALMOX);
+aplicarPadraoProdutoCompleto(STORAGE_COLUNAS_PRODUTOS);
+const COLUNAS_DETALHE_OCULTAS_PADRAO = ['valor_psga', 'valor_fho', 'valor_total'];
+const COLUNAS_SALDO_VALOR = ['saldo_psga', 'saldo_fho', 'saldo_total', 'valor_psga', 'valor_fho', 'valor_total'];
+const SEM_COLUNAS_OCULTAS: string[] = [];
 const PREF_FILTROS = 'estoque_consulta_multi_filtros';
+const PREF_DETALHES = 'estoque_consulta_multi_detalhes';
+const PREF_SEPARADOR = 'estoque_consulta_multi_separador';
+const PREF_VISAO = 'estoque_consulta_multi_visao';
+const LARGURA_DETALHES_PADRAO = 520;
+const LARGURA_DETALHES_MINIMA = 360;
+
+function parseVisaoGuardada(raw: string | undefined): VisaoEstoque {
+  return raw === 'produtos' ? 'produtos' : 'almoxarifados';
+}
+
+function parseLarguraDetalhes(raw: string | undefined): number {
+  const valor = Number(raw);
+  if (!Number.isFinite(valor) || valor < LARGURA_DETALHES_MINIMA) return LARGURA_DETALHES_PADRAO;
+  return Math.round(valor);
+}
 
 interface FiltrosGuardados {
   situacao: SituacaoEstoque;
@@ -45,6 +93,13 @@ function parseFiltrosGuardados(raw: string | undefined): FiltrosGuardados {
   }
 }
 
+type VisaoEstoque = 'almoxarifados' | 'produtos';
+
+const VISAO_OPCOES: { value: VisaoEstoque; label: string }[] = [
+  { value: 'almoxarifados', label: 'Produtos e Almoxarifados' },
+  { value: 'produtos', label: 'Produtos' },
+];
+
 type SituacaoEstoque = 'ativos' | 'inativos' | 'todos';
 
 const SITUACAO_OPCOES: { value: SituacaoEstoque; label: string }[] = [
@@ -53,14 +108,43 @@ const SITUACAO_OPCOES: { value: SituacaoEstoque; label: string }[] = [
   { value: 'todos', label: 'Todos' },
 ];
 
-type SaldoEstoque = 'todos' | 'com_saldo' | 'pf' | 'fho';
+type SaldoEstoque = 'com_saldo' | 'sem_saldo' | 'pf' | 'sem_pf' | 'fho' | 'sem_fho';
 
 const SALDO_OPCOES: { value: SaldoEstoque; label: string }[] = [
-  { value: 'todos', label: 'Todos' },
   { value: 'com_saldo', label: 'Com saldo' },
+  { value: 'sem_saldo', label: 'Sem saldo' },
   { value: 'pf', label: 'Com saldo na PF' },
+  { value: 'sem_pf', label: 'Sem saldo em PF' },
   { value: 'fho', label: 'Com saldo em FHO' },
+  { value: 'sem_fho', label: 'Sem saldo em FHO' },
 ];
+
+const SALDO_OPOSTO: Record<SaldoEstoque, SaldoEstoque> = {
+  com_saldo: 'sem_saldo',
+  sem_saldo: 'com_saldo',
+  pf: 'sem_pf',
+  sem_pf: 'pf',
+  fho: 'sem_fho',
+  sem_fho: 'fho',
+};
+
+function saldosSemConflito(atuais: SaldoEstoque[], proximos: SaldoEstoque[]): SaldoEstoque[] {
+  const adicionados = proximos.filter((valor) => !atuais.includes(valor));
+  for (let i = adicionados.length - 1; i >= 0; i -= 1) {
+    if (adicionados[i] === 'com_saldo' || adicionados[i] === 'sem_saldo') {
+      return [adicionados[i]];
+    }
+  }
+
+  const resultado = [...proximos];
+  for (const valor of adicionados) {
+    const oposto = SALDO_OPOSTO[valor];
+    const indice = resultado.indexOf(oposto);
+    if (indice >= 0) resultado.splice(indice, 1);
+  }
+  if (adicionados.length === 0) return resultado;
+  return resultado.filter((valor) => valor !== 'com_saldo' && valor !== 'sem_saldo');
+}
 
 interface EstoqueGrupo {
   codigo: string;
@@ -99,6 +183,92 @@ function formatarNumero(value: unknown): string {
   return value == null ? '—' : formatDecimal(value);
 }
 
+function rotuloProduto(item?: EstoqueSaldo | null): string {
+  if (!item) return '';
+  const codigo = item.cprodutos?.trim() ?? '';
+  const descricao = item.descricao?.trim() ?? '';
+  if (codigo && descricao) return `${codigo} ${descricao}`;
+  return codigo || descricao;
+}
+
+function ProdutoCompletoCellRenderer(params: ICellRendererParams<EstoqueSaldo>) {
+  const item = params.data;
+  if (!item) return null;
+  const codigo = item.cprodutos?.trim() ?? '';
+  const descricao = item.descricao?.trim() ?? '';
+  return (
+    <span className="estoque-produto-celula">
+      <span className="estoque-produto-codigo">{codigo}</span>
+      <span className="estoque-produto-descricao">{descricao}</span>
+    </span>
+  );
+}
+
+const COLUNA_PRODUTO_COMPLETO: ColDef<EstoqueSaldo> = {
+  colId: 'produto_completo',
+  headerName: 'Produto (Código + Descrição)',
+  headerValueGetter: () => 'Produto',
+  valueGetter: (params) => rotuloProduto(params.data),
+  cellRenderer: ProdutoCompletoCellRenderer,
+  width: gridColumnWidth(2.8, 340),
+  minWidth: 240,
+  initialPinned: 'left',
+};
+
+function rotuloAlmoxarifado(item?: EstoqueSaldo | null): string {
+  if (!item) return '';
+  if (item.almox_desc === 'Total' || item.amx_codigo === 'Total') return 'Total';
+  const codigo = item.amx_codigo?.trim() ?? '';
+  const descricao = item.almox_desc?.trim() ?? '';
+  if (codigo && descricao) return `${codigo} ${descricao}`;
+  return codigo || descricao;
+}
+
+function AlmoxarifadoCellRenderer(params: ICellRendererParams<EstoqueSaldo>) {
+  const item = params.data;
+  if (!item) return null;
+  if (item.almox_desc === 'Total' || item.amx_codigo === 'Total') return 'Total';
+  const codigo = item.amx_codigo?.trim() ?? '';
+  const descricao = item.almox_desc?.trim() ?? '';
+  return (
+    <span className="estoque-almoxarifado-celula">
+      <span className="estoque-almoxarifado-codigo">{codigo}</span>
+      <span className="estoque-almoxarifado-descricao">{descricao}</span>
+    </span>
+  );
+}
+
+const COLUNA_ALMOXARIFADO: ColDef<EstoqueSaldo> = {
+  colId: 'almoxarifado',
+  headerName: 'Almoxarifado',
+  valueGetter: (params) => rotuloAlmoxarifado(params.data),
+  cellRenderer: AlmoxarifadoCellRenderer,
+  width: gridColumnWidth(2, 240),
+  minWidth: 180,
+};
+
+async function mensagemErroExportacao(error: unknown): Promise<string> {
+  const data = (error as { response?: { data?: unknown } })?.response?.data;
+  if (data instanceof Blob) {
+    try {
+      const parsed = JSON.parse(await data.text()) as { message?: string };
+      if (parsed.message?.trim()) return parsed.message.trim();
+    } catch {
+      return 'Não foi possível exportar a planilha.';
+    }
+  }
+  return getApiErrorMessage(error, 'Não foi possível exportar a planilha.');
+}
+
+function baixarPlanilha(conteudo: Blob, nome: string) {
+  const url = URL.createObjectURL(conteudo);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = nome;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 function estiloLinhaInativa(params: RowClassParams<EstoqueSaldo>): RowStyle | undefined {
   if (!params.data?.inativo) return undefined;
   return { background: '#FF5255' };
@@ -111,11 +281,18 @@ export function ConsultaEstoqueMultiEmpresaPage() {
   const [search, setSearch] = useState('');
   const [draft, setDraft] = useState('');
   const [situacao, setSituacao] = useState<SituacaoEstoque>('ativos');
-  const [saldo, setSaldo] = useState<SaldoEstoque>('todos');
+  const [saldosSelecionados, setSaldosSelecionados] = useState<SaldoEstoque[]>([]);
   const [grupos, setGrupos] = useState<string[]>([]);
   const [subgrupos, setSubgrupos] = useState<string[]>([]);
   const [almoxarifados, setAlmoxarifados] = useState<string[]>([]);
   const [filtrosProntos, setFiltrosProntos] = useState(false);
+  const [exportando, setExportando] = useState(false);
+  const [visao, setVisao] = useState<VisaoEstoque>('almoxarifados');
+  const [produtoSelecionado, setProdutoSelecionado] = useState<EstoqueSaldo | null>(null);
+  const [detalhesAberto, setDetalhesAberto] = useState(false);
+  const detalhesGridApiRef = useRef<GridApi<EstoqueSaldo> | null>(null);
+  const principalGridApiRef = useRef<GridApi<EstoqueSaldo> | null>(null);
+  const [larguraDetalhes, setLarguraDetalhes] = useState(LARGURA_DETALHES_PADRAO);
   const skipSaveRef = useRef(false);
   const pageSize = 50;
 
@@ -132,6 +309,9 @@ export function ConsultaEstoqueMultiEmpresaPage() {
     setGrupos(stored.grupos);
     setSubgrupos(stored.subgrupos);
     setAlmoxarifados(stored.almoxarifados);
+    setDetalhesAberto(preferencesQuery.data?.[PREF_DETALHES] === 'true');
+    setLarguraDetalhes(parseLarguraDetalhes(preferencesQuery.data?.[PREF_SEPARADOR]));
+    setVisao(parseVisaoGuardada(preferencesQuery.data?.[PREF_VISAO]));
     skipSaveRef.current = true;
     setFiltrosProntos(true);
   }, [filtrosProntos, preferencesQuery.data, preferencesQuery.isFetched]);
@@ -142,6 +322,30 @@ export function ConsultaEstoqueMultiEmpresaPage() {
       queryClient.setQueryData(['preferences'], all);
     },
     onError: () => message.warning('Não foi possível guardar os filtros.'),
+  });
+
+  const { mutate: salvarDetalhes } = useMutation({
+    mutationFn: (value: boolean) => updatePreferences({ [PREF_DETALHES]: String(value) }),
+    onSuccess: (all) => {
+      queryClient.setQueryData(['preferences'], all);
+    },
+    onError: () => message.warning('Não foi possível guardar o estado dos detalhes.'),
+  });
+
+  const { mutate: salvarSeparador } = useMutation({
+    mutationFn: (value: number) => updatePreferences({ [PREF_SEPARADOR]: String(value) }),
+    onSuccess: (all) => {
+      queryClient.setQueryData(['preferences'], all);
+    },
+    onError: () => message.warning('Não foi possível guardar a posição do separador.'),
+  });
+
+  const { mutate: salvarVisao } = useMutation({
+    mutationFn: (value: VisaoEstoque) => updatePreferences({ [PREF_VISAO]: value }),
+    onSuccess: (all) => {
+      queryClient.setQueryData(['preferences'], all);
+    },
+    onError: () => message.warning('Não foi possível guardar a visão.'),
   });
 
   useEffect(() => {
@@ -203,7 +407,7 @@ export function ConsultaEstoqueMultiEmpresaPage() {
   }, [almoxarifadosQuery.data]);
 
   const saldos = useQuery({
-    queryKey: ['estoque-consulta-multi', page, search, situacao, saldo, grupos, subgrupos, almoxarifados],
+    queryKey: ['estoque-consulta-multi', visao, page, search, situacao, saldosSelecionados, grupos, subgrupos, almoxarifados],
     enabled: filtrosProntos,
     retry: false,
     queryFn: async () => {
@@ -213,25 +417,19 @@ export function ConsultaEstoqueMultiEmpresaPage() {
           page_size: pageSize,
           search,
           situacao,
-          saldo,
+          saldos: saldosSelecionados.join(','),
           grupos: grupos.join(','),
           subgrupos: subgrupos.join(','),
           almoxarifados: almoxarifados.join(','),
+          visao,
         },
       });
       return data;
     },
   });
 
-  const columnDefs = useMemo<ColDef<EstoqueSaldo>[]>(
+  const colunasNumericas = useMemo<ColDef<EstoqueSaldo>[]>(
     () => [
-      { field: 'cprodutos', headerName: 'Produto', width: gridColumnWidth(1, 130), minWidth: 110, pinned: 'left' },
-      { field: 'descricao', headerName: 'Descrição', width: gridColumnWidth(2.4, 280), minWidth: 220 },
-      { field: 'grupo', headerName: 'Grupo', width: gridColumnWidth(1.6, 200), minWidth: 150 },
-      { field: 'subgrupo', headerName: 'Sub-Grupo', width: gridColumnWidth(1.6, 200), minWidth: 150 },
-      { field: 'unidade', headerName: 'Un.', width: gridColumnWidth(0.5, 70), minWidth: 60 },
-      { field: 'amx_codigo', headerName: 'Almox.', width: gridColumnWidth(0.8, 100), minWidth: 90 },
-      { field: 'almox_desc', headerName: 'Almoxarifado', width: gridColumnWidth(1.6, 200), minWidth: 160 },
       {
         field: 'saldo_psga',
         headerName: 'Saldo PF',
@@ -284,25 +482,198 @@ export function ConsultaEstoqueMultiEmpresaPage() {
     [],
   );
 
+  const columnDefsAlmox = useMemo<ColDef<EstoqueSaldo>[]>(
+    () => [
+      COLUNA_PRODUTO_COMPLETO,
+      { field: 'cprodutos', headerName: 'Produto', width: gridColumnWidth(1, 130), minWidth: 110 },
+      { field: 'descricao', headerName: 'Descrição', width: gridColumnWidth(2.4, 280), minWidth: 220 },
+      { field: 'grupo', headerName: 'Grupo', width: gridColumnWidth(1.6, 200), minWidth: 150 },
+      { field: 'subgrupo', headerName: 'Sub-Grupo', width: gridColumnWidth(1.6, 200), minWidth: 150 },
+      { field: 'unidade', headerName: 'Un.', width: gridColumnWidth(0.5, 70), minWidth: 60 },
+      COLUNA_ALMOXARIFADO,
+      ...colunasNumericas,
+    ],
+    [colunasNumericas],
+  );
+
+  const columnDefsProdutos = useMemo<ColDef<EstoqueSaldo>[]>(
+    () => [
+      COLUNA_PRODUTO_COMPLETO,
+      { field: 'cprodutos', headerName: 'Produto', width: gridColumnWidth(1, 130), minWidth: 110 },
+      { field: 'descricao', headerName: 'Descrição', width: gridColumnWidth(2.4, 280), minWidth: 220 },
+      { field: 'grupo', headerName: 'Grupo', width: gridColumnWidth(1.6, 200), minWidth: 150 },
+      { field: 'subgrupo', headerName: 'Sub-Grupo', width: gridColumnWidth(1.6, 200), minWidth: 150 },
+      { field: 'unidade', headerName: 'Un.', width: gridColumnWidth(0.5, 70), minWidth: 60 },
+    ],
+    [],
+  );
+
+  const visaoAlmox = useGridColumnVisibility({
+    storageKey: STORAGE_COLUNAS_ALMOX,
+    columns: columnDefsAlmox,
+    defaultHiddenKeys: COLUNAS_OCULTAS_PADRAO,
+    forcedHiddenKeys: detalhesAberto ? COLUNAS_SALDO_VALOR : SEM_COLUNAS_OCULTAS,
+  });
+  const visaoProdutos = useGridColumnVisibility({
+    storageKey: STORAGE_COLUNAS_PRODUTOS,
+    columns: columnDefsProdutos,
+    defaultHiddenKeys: COLUNAS_OCULTAS_PADRAO,
+  });
   const {
     visibleColumnDefs,
+    visibleKeys,
     columnChooserButton,
     columnChooserDialog,
     gridPersistenceProps,
-  } = useGridColumnVisibility({
-    storageKey: 'estoque:consulta-multi-empresa',
-    columns: columnDefs,
-    defaultHiddenKeys: COLUNAS_OCULTAS_PADRAO,
+  } = visao === 'produtos' ? visaoProdutos : visaoAlmox;
+
+  const detalhesQuery = useQuery({
+    queryKey: ['estoque-consulta-multi-detalhes', produtoSelecionado?.cprodutos],
+    enabled: detalhesAberto && Boolean(produtoSelecionado?.cprodutos),
+    retry: false,
+    queryFn: async () => {
+      const { data } = await api.get<{ items: EstoqueSaldo[] }>('/estoque-consulta-multi/detalhes', {
+        params: { produto: produtoSelecionado?.cprodutos },
+      });
+      return data.items;
+    },
   });
 
-  const getRowStyle = useCallback((params: RowClassParams<EstoqueSaldo>) => estiloLinhaInativa(params), []);
+  const colunasDetalhe = useMemo<ColDef<EstoqueSaldo>[]>(
+    () => [
+      { ...COLUNA_ALMOXARIFADO, flex: 1 },
+      ...colunasNumericas,
+    ],
+    [colunasNumericas],
+  );
+
+  const {
+    visibleColumnDefs: colunasDetalheVisiveis,
+    columnChooserButton: botaoColunasDetalhe,
+    columnChooserDialog: dialogoColunasDetalhe,
+    gridPersistenceProps: persistenciaDetalhe,
+  } = useGridColumnVisibility({
+    storageKey: 'estoque:consulta-multi-empresa-detalhes-v2',
+    columns: colunasDetalhe,
+    defaultHiddenKeys: COLUNAS_DETALHE_OCULTAS_PADRAO,
+  });
+
+  const totaisDetalhe = useMemo<EstoqueSaldo[]>(() => {
+    const items = detalhesQuery.data ?? [];
+    if (items.length === 0) return [];
+    const soma = (campo: 'saldo_psga' | 'saldo_fho' | 'saldo_total' | 'valor_psga' | 'valor_fho' | 'valor_total') =>
+      items.reduce((total, item) => total + (item[campo] ?? 0), 0);
+    return [{
+      cprodutos: '',
+      descricao: '',
+      grupo: '',
+      subgrupo: '',
+      unidade: '',
+      inativo: false,
+      amx_codigo: '',
+      almox_desc: 'Total',
+      saldo_psga: soma('saldo_psga'),
+      saldo_fho: soma('saldo_fho'),
+      saldo_total: soma('saldo_total'),
+      valor_psga: soma('valor_psga'),
+      valor_fho: soma('valor_fho'),
+      valor_total: soma('valor_total'),
+    }];
+  }, [detalhesQuery.data]);
+
+  const getRowStyle = useCallback((params: RowClassParams<EstoqueSaldo>) => {
+    if (params.node.rowPinned) return { fontWeight: 600 };
+    return estiloLinhaInativa(params);
+  }, []);
+
+  const selecionarProduto = useCallback((event: RowClickedEvent<EstoqueSaldo>) => {
+    if (event.data) setProdutoSelecionado(event.data);
+  }, []);
+
+  const linhaPrincipalSelecionada = useCallback((item?: EstoqueSaldo | null) => {
+    if (!item || !produtoSelecionado) return false;
+    if (item.cprodutos !== produtoSelecionado.cprodutos) return false;
+    if (visao === 'produtos') return true;
+    return item.amx_codigo === produtoSelecionado.amx_codigo;
+  }, [produtoSelecionado, visao]);
+
+  const classeLinhaPrincipal = useCallback((params: RowClassParams<EstoqueSaldo>) => {
+    const classes: string[] = [];
+    if (params.data?.inativo) classes.push('estoque-linha-inativa');
+    if (linhaPrincipalSelecionada(params.data)) classes.push('estoque-linha-selecionada');
+    return classes.length > 0 ? classes.join(' ') : undefined;
+  }, [linhaPrincipalSelecionada]);
+
+  const onPrincipalGridReady = useCallback((event: GridReadyEvent<EstoqueSaldo>) => {
+    gridPersistenceProps.onGridReady(event);
+    principalGridApiRef.current = event.api;
+  }, [gridPersistenceProps]);
+
+  const destacarAlmoxarifadoDetalhe = useCallback((params: RowClassParams<EstoqueSaldo>) => {
+    const classes: string[] = [];
+    if (params.data?.inativo) classes.push('estoque-linha-inativa');
+    if (
+      detalhesAberto
+      && visao === 'almoxarifados'
+      && produtoSelecionado
+      && params.data
+      && params.data.almox_desc !== 'Total'
+      && params.data.cprodutos === produtoSelecionado.cprodutos
+      && params.data.amx_codigo === produtoSelecionado.amx_codigo
+    ) {
+      classes.push('estoque-linha-almox-selecionado');
+    }
+    return classes.length > 0 ? classes.join(' ') : undefined;
+  }, [detalhesAberto, produtoSelecionado, visao]);
+
+  const onDetalhesGridReady = useCallback((event: GridReadyEvent<EstoqueSaldo>) => {
+    persistenciaDetalhe.onGridReady(event);
+    detalhesGridApiRef.current = event.api;
+  }, [persistenciaDetalhe]);
+
+  useEffect(() => {
+    principalGridApiRef.current?.redrawRows();
+  }, [produtoSelecionado, saldos.data, visao]);
+
+  useEffect(() => {
+    const api = detalhesGridApiRef.current;
+    if (!api || !detalhesAberto) return;
+    api.redrawRows();
+    if (visao !== 'almoxarifados' || !produtoSelecionado?.amx_codigo) return;
+    const node = api.getRowNode(`${produtoSelecionado.cprodutos}|${produtoSelecionado.amx_codigo}`);
+    if (node) api.ensureNodeVisible(node, 'middle');
+  }, [detalhesAberto, detalhesQuery.data, produtoSelecionado, visao]);
 
   const erro = saldos.error ? getApiErrorMessage(saldos.error, 'Erro ao consultar o estoque') : '';
+
+  const exportarPlanilha = async () => {
+    setExportando(true);
+    try {
+      const { data } = await api.get<Blob>('/estoque-consulta-multi/exportar', {
+        params: {
+          search,
+          situacao,
+          saldos: saldosSelecionados.join(','),
+          grupos: grupos.join(','),
+          subgrupos: subgrupos.join(','),
+          almoxarifados: almoxarifados.join(','),
+          visao,
+          colunas: visibleKeys.join(','),
+        },
+        responseType: 'blob',
+      });
+      baixarPlanilha(data, visao === 'produtos' ? 'estoque-produtos.xlsx' : 'estoque-multi-empresa.xlsx');
+    } catch (error) {
+      message.error(await mensagemErroExportacao(error));
+    } finally {
+      setExportando(false);
+    }
+  };
 
   return (
     <div className="page-fill-height">
       <div>
-        <Title level={2} style={{ marginBottom: 4 }}>Consulta estoque multi-empresa</Title>
+        <Title level={2} style={{ marginBottom: 4 }}>Estoque multi-empresa</Title>
       </div>
 
       <div style={{ display: 'flex', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
@@ -310,10 +681,10 @@ export function ConsultaEstoqueMultiEmpresaPage() {
           Busca
           <Input.Search
             allowClear
-            placeholder="Buscar por produto ou descrição"
+            placeholder="Buscar por código ou descrição"
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
-            style={{ width: 420, maxWidth: '100%' }}
+            style={{ width: 378, maxWidth: '100%' }}
           />
         </label>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -321,7 +692,7 @@ export function ConsultaEstoqueMultiEmpresaPage() {
           <Select<SituacaoEstoque>
             value={situacao}
             options={SITUACAO_OPCOES}
-            style={{ width: 140 }}
+            style={{ width: 101 }}
             onChange={(value) => {
               setSituacao(value);
               setPage(1);
@@ -330,12 +701,16 @@ export function ConsultaEstoqueMultiEmpresaPage() {
         </label>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           Saldos
-          <Select<SaldoEstoque>
-            value={saldo}
+          <Select
+            mode="multiple"
+            allowClear
+            maxTagCount="responsive"
+            placeholder="Todos"
+            value={saldosSelecionados}
             options={SALDO_OPCOES}
-            style={{ width: 190 }}
-            onChange={(value) => {
-              setSaldo(value);
+            style={{ width: 220 }}
+            onChange={(values: SaldoEstoque[]) => {
+              setSaldosSelecionados((atuais) => saldosSemConflito(atuais, values));
               setPage(1);
             }}
           />
@@ -413,37 +788,141 @@ export function ConsultaEstoqueMultiEmpresaPage() {
 
       {erro && <Alert type="warning" showIcon message={erro} />}
 
-      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8, marginBottom: 8 }}>
-        {columnChooserButton}
-      </div>
-
-      <div className="crud-grid-fill" style={{ flex: 1, minHeight: 0 }}>
-        <Spin spinning={!filtrosProntos || saldos.isFetching}>
-          <AgGridContainer height="100%" style={{ flex: 1, minHeight: 0 }}>
-            <AgGridThemed<EstoqueSaldo>
-              {...gridPersistenceProps}
-              rowData={saldos.data?.items ?? []}
-              columnDefs={visibleColumnDefs}
-              getRowId={(params) => `${params.data.cprodutos}|${params.data.amx_codigo}`}
-              getRowStyle={getRowStyle}
-              getRowClass={(params) => (params.data?.inativo ? 'estoque-linha-inativa' : undefined)}
-              defaultColDef={{ sortable: true, filter: true, resizable: true }}
+      <div style={{ flex: 1, minHeight: 0, marginTop: 8 }}>
+        <Splitter
+          style={{ height: '100%' }}
+          onResize={(sizes) => {
+            if (sizes[1] != null) setLarguraDetalhes(Math.round(sizes[1]));
+          }}
+          onResizeEnd={(sizes) => {
+            const largura = Math.round(sizes[1] ?? larguraDetalhes);
+            if (largura < LARGURA_DETALHES_MINIMA) return;
+            setLarguraDetalhes(largura);
+            if (filtrosProntos) salvarSeparador(largura);
+          }}
+        >
+        <Splitter.Panel min={420}>
+        <Card
+          size="small"
+          style={{ height: '100%', minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}
+          styles={{ body: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', padding: 12 } }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+            <Radio.Group
+              optionType="button"
+              buttonStyle="solid"
+              value={visao}
+              options={VISAO_OPCOES}
+              onChange={(event) => {
+                const proxima = event.target.value as VisaoEstoque;
+                setVisao(proxima);
+                setPage(1);
+                salvarVisao(proxima);
+              }}
             />
-          </AgGridContainer>
-        </Spin>
-      </div>
-
-      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
-        <Pagination
-          current={page}
-          pageSize={pageSize}
-          total={saldos.data?.total ?? 0}
-          showSizeChanger={false}
-          onChange={setPage}
-        />
+            <div style={{ display: 'flex', gap: 8 }}>
+              <Button
+                size="small"
+                icon={<DownloadOutlined />}
+                loading={exportando}
+                disabled={!filtrosProntos}
+                onClick={() => void exportarPlanilha()}
+              >
+                Exportar planilha
+              </Button>
+              {columnChooserButton}
+              <Button
+                size="small"
+                type={detalhesAberto ? 'primary' : 'default'}
+                onClick={() => {
+                  setDetalhesAberto((aberto) => {
+                    const proximo = !aberto;
+                    salvarDetalhes(proximo);
+                    return proximo;
+                  });
+                }}
+              >
+                Detalhes
+              </Button>
+            </div>
+          </div>
+          <div className="crud-grid-fill" style={{ flex: 1, minHeight: 0 }}>
+            <Spin spinning={!filtrosProntos || saldos.isFetching}>
+              <AgGridContainer className="estoque-grid" height="100%" style={{ flex: 1, minHeight: 0 }}>
+                <AgGridThemed<EstoqueSaldo>
+                  key={visao}
+                  {...gridPersistenceProps}
+                  onGridReady={onPrincipalGridReady}
+                  rowData={saldos.data?.items ?? []}
+                  columnDefs={visibleColumnDefs}
+                  getRowId={(params) => (visao === 'produtos' ? params.data.cprodutos : `${params.data.cprodutos}|${params.data.amx_codigo}`)}
+                  getRowStyle={getRowStyle}
+                  getRowClass={classeLinhaPrincipal}
+                  defaultColDef={{ sortable: true, filter: true, resizable: true }}
+                  rowSelection={{ mode: 'singleRow', checkboxes: false, enableClickSelection: true }}
+                  onRowClicked={selecionarProduto}
+                />
+              </AgGridContainer>
+            </Spin>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
+            <Pagination
+              current={page}
+              pageSize={pageSize}
+              total={saldos.data?.total ?? 0}
+              showSizeChanger={false}
+              onChange={setPage}
+            />
+          </div>
+        </Card>
+        </Splitter.Panel>
+        {detalhesAberto && (
+        <Splitter.Panel size={larguraDetalhes} min={LARGURA_DETALHES_MINIMA}>
+          <Card
+            size="small"
+            title="Detalhes"
+            extra={botaoColunasDetalhe}
+            style={{ height: '100%', width: '100%', minHeight: 0, display: 'flex', flexDirection: 'column' }}
+            styles={{ body: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', padding: 12 } }}
+          >
+            <div style={{ marginBottom: 8 }}>
+              {produtoSelecionado
+                ? `${produtoSelecionado.cprodutos} ${produtoSelecionado.descricao}`
+                : 'Selecione um produto no grid.'}
+            </div>
+            {detalhesQuery.error && (
+              <Alert
+                type="warning"
+                showIcon
+                message={getApiErrorMessage(detalhesQuery.error, 'Erro ao consultar os almoxarifados do produto')}
+                style={{ marginBottom: 8 }}
+              />
+            )}
+            <div className="crud-grid-fill" style={{ flex: 1, minHeight: 0 }}>
+              <Spin spinning={detalhesQuery.isFetching}>
+                <AgGridContainer className="estoque-grid" height="100%" style={{ flex: 1, minHeight: 0 }}>
+                  <AgGridThemed<EstoqueSaldo>
+                    {...persistenciaDetalhe}
+                    onGridReady={onDetalhesGridReady}
+                    rowData={detalhesQuery.data ?? []}
+                    pinnedBottomRowData={totaisDetalhe}
+                    columnDefs={colunasDetalheVisiveis}
+                    getRowId={(params) => (params.data.almox_desc === 'Total' ? 'total-detalhe' : `${params.data.cprodutos}|${params.data.amx_codigo}`)}
+                    getRowStyle={getRowStyle}
+                    getRowClass={destacarAlmoxarifadoDetalhe}
+                    defaultColDef={{ sortable: true, filter: true, resizable: true }}
+                  />
+                </AgGridContainer>
+              </Spin>
+            </div>
+          </Card>
+        </Splitter.Panel>
+        )}
+        </Splitter>
       </div>
 
       {columnChooserDialog}
+      {dialogoColunasDetalhe}
     </div>
   );
 }

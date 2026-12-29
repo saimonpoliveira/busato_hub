@@ -2,7 +2,6 @@ import { App, Button, Card, Checkbox, Col, Input, Pagination, Row, Select, Spin,
 import type { ColDef, RowClickedEvent } from 'ag-grid-community';
 import { useEffect, useMemo, useState } from 'react';
 import {
-  HOME_SCREEN_ID,
   useAppModules,
   useAppScreens,
   useUpdateUserScreenAccess,
@@ -35,10 +34,7 @@ export function UsuariosErpPage() {
     if (!userAccess) {
       return;
     }
-    const ids = userAccess.screen_ids.includes(HOME_SCREEN_ID)
-      ? userAccess.screen_ids
-      : [HOME_SCREEN_ID, ...userAccess.screen_ids];
-    setCheckedScreens(ids);
+    setCheckedScreens(userAccess.screen_ids);
   }, [userAccess]);
 
   useEffect(() => {
@@ -47,10 +43,6 @@ export function UsuariosErpPage() {
     }
     setSelectedModuleCode(modules[0].code);
   }, [modules, selectedModuleCode]);
-
-  const ensureHomeScreenSelected = (values: number[]): number[] => (
-    values.includes(HOME_SCREEN_ID) ? values : [HOME_SCREEN_ID, ...values]
-  );
 
   const columnDefs = useMemo<ColDef<SusrUser>[]>(
     () => [
@@ -74,7 +66,7 @@ export function UsuariosErpPage() {
     try {
       await updateAccess.mutateAsync({
         userId: selectedUser.id,
-        screenIds: ensureHomeScreenSelected(checkedScreens),
+        screenIds: checkedScreens,
       });
       message.success('Permissões salvas');
     } catch {
@@ -106,7 +98,7 @@ export function UsuariosErpPage() {
   const handleScreenChange = (values: number[]) => {
     const visibleIds = new Set(moduleScreens.map((screen) => screen.id));
     const kept = checkedScreens.filter((id) => !visibleIds.has(id));
-    setCheckedScreens(ensureHomeScreenSelected([...kept, ...values]));
+    setCheckedScreens([...kept, ...values]);
   };
 
   return (
@@ -182,9 +174,14 @@ export function UsuariosErpPage() {
                   options={modules.map((module) => ({ value: module.code, label: module.nome }))}
                   onChange={setSelectedModuleCode}
                 />
-                {userAccess && userAccess.screen_ids.filter((id) => id !== HOME_SCREEN_ID).length === 0 && (
+                {userAccess && userAccess.screen_ids.length === 0 && (
                   <Paragraph type="secondary" style={{ marginBottom: 12 }}>
-                    Sem outras telas liberadas: o usuário terá acesso apenas à tela Início.
+                    Nenhuma tela liberada para este usuário.
+                  </Paragraph>
+                )}
+                {userAccess && userAccess.screen_ids.length > 0 && !userAccess.screen_codes.includes('/') && (
+                  <Paragraph type="secondary" style={{ marginBottom: 12 }}>
+                    Sem a tela Início: ao entrar, o usuário verá a primeira tela liberada.
                   </Paragraph>
                 )}
                 <Checkbox.Group

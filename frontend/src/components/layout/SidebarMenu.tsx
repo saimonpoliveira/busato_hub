@@ -1,5 +1,5 @@
 import { Layout, Menu, Typography, theme } from 'antd';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTheme } from '../../theme/ThemeProvider';
 import { buildRequisicaoPath, isRequisicaoPath } from '../requisicao/requisicaoNavigation';
@@ -10,6 +10,7 @@ const { Sider } = Layout;
 const { Title } = Typography;
 
 export const SIDEBAR_WIDTH = 290;
+export const SIDEBAR_COLLAPSED_WIDTH = 60;
 
 interface SidebarMenuProps {
   collapsed: boolean;
@@ -101,10 +102,15 @@ export function SidebarMenu({ collapsed }: SidebarMenuProps) {
     [location.pathname, visibleMenuItems],
   );
 
-  const openKeys = useMemo(
+  const activeOpenKeys = useMemo(
     () => getOpenKeys(location.pathname, visibleMenuItems),
     [location.pathname, visibleMenuItems],
   );
+  const [openKeys, setOpenKeys] = useState<string[]>([]);
+
+  useEffect(() => {
+    setOpenKeys(collapsed ? [] : activeOpenKeys);
+  }, [activeOpenKeys, collapsed]);
 
   const menuInstanceKey = (modules ?? []).map((module) => module.code).join(',');
 
@@ -116,6 +122,7 @@ export function SidebarMenu({ collapsed }: SidebarMenuProps) {
       collapsed={collapsed}
       trigger={null}
       width={SIDEBAR_WIDTH}
+      collapsedWidth={SIDEBAR_COLLAPSED_WIDTH}
       theme={menuTheme}
       className="app-sidebar theme-scrollbar"
       style={{
@@ -153,8 +160,10 @@ export function SidebarMenu({ collapsed }: SidebarMenuProps) {
         key={menuInstanceKey}
         theme={menuTheme}
         mode="inline"
+        inlineCollapsed={collapsed}
         selectedKeys={selectedKeys}
-        defaultOpenKeys={openKeys}
+        openKeys={openKeys}
+        onOpenChange={setOpenKeys}
         items={visibleMenuItems}
         onClick={({ key }) => {
           if (key.startsWith('module:')) {
@@ -167,7 +176,7 @@ export function SidebarMenu({ collapsed }: SidebarMenuProps) {
           }
           navigate(path);
         }}
-        style={{ borderRight: 0 }}
+        style={{ borderRight: 0, width: collapsed ? SIDEBAR_COLLAPSED_WIDTH : undefined }}
       />
     </Sider>
   );

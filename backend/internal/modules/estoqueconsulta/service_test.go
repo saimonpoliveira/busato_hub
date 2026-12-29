@@ -63,16 +63,26 @@ func TestFiltroSaldos(t *testing.T) {
 		{saldo: "com_saldo", quer: "ISNULL(SALDO_TOTAL, 0) <> 0"},
 		{saldo: "pf", quer: "ISNULL(SALDO_PSGA, 0) <> 0"},
 		{saldo: "fho", quer: "ISNULL(SALDO_FHO, 0) <> 0"},
+		{saldo: "sem_saldo", quer: "ISNULL(SALDO_TOTAL, 0) = 0"},
+		{saldo: "sem_pf", quer: "ISNULL(SALDO_PSGA, 0) = 0"},
+		{saldo: "sem_fho", quer: "ISNULL(SALDO_FHO, 0) = 0"},
 	}
 	for _, caso := range casos {
-		where, _ := filtroConsulta(ListParams{Situacao: "todos", Saldo: caso.saldo})
+		where, _ := filtroConsulta(ListParams{Situacao: "todos", Saldos: []string{caso.saldo}})
 		if !strings.Contains(where, caso.quer) {
 			t.Fatalf("saldo %s deveria filtrar %s: %s", caso.saldo, caso.quer, where)
 		}
 	}
-	where, _ := filtroConsulta(ListParams{Situacao: "todos", Saldo: "todos"})
+	where, _ := filtroConsulta(ListParams{Situacao: "todos"})
 	if strings.Contains(where, "SALDO_") {
-		t.Fatalf("saldo todos não deve filtrar saldo: %s", where)
+		t.Fatalf("sem seleção de saldos não deve filtrar saldo: %s", where)
+	}
+}
+
+func TestFiltroSaldosMultiplosCombinaComE(t *testing.T) {
+	where, _ := filtroConsulta(ListParams{Situacao: "todos", Saldos: []string{"com_saldo", "pf", "sem_fho"}})
+	if !strings.Contains(where, "ISNULL(SALDO_TOTAL, 0) <> 0") || !strings.Contains(where, "ISNULL(SALDO_PSGA, 0) <> 0") || !strings.Contains(where, "ISNULL(SALDO_FHO, 0) = 0") {
+		t.Fatalf("saldos múltiplos deveriam exigir todas as condições: %s", where)
 	}
 }
 

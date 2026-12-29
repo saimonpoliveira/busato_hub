@@ -34,11 +34,43 @@ func (s *Service) filtroUsuario(ctx context.Context, usuario string) (string, er
 }
 
 func (s *Service) List(ctx context.Context, params ListParams) ([]dto.EstoqueSaldo, int, error) {
+	return s.consultar(ctx, params, false)
+}
+
+func (s *Service) Export(ctx context.Context, params ListParams) ([]dto.EstoqueSaldo, error) {
+	items, _, err := s.consultar(ctx, params, true)
+	return items, err
+}
+
+func paramsDetalhes(usuario, produto string) ListParams {
+	return ListParams{
+		Usuario:       usuario,
+		Produto:       produto,
+		Situacao:      "todos",
+		Visao:         "almoxarifados",
+		DetalhesAlmox: true,
+	}
+}
+
+func filtroAlmoxConsulta(params ListParams, filtroUsuario string) string {
+	filtro := strings.TrimSpace(filtroUsuario)
+	if !params.DetalhesAlmox || filtro == "" {
+		return filtro
+	}
+	return "((" + filtro + ") OR (ISNULL(SALDO_PSGA, 0) <> 0 OR ISNULL(SALDO_FHO, 0) <> 0 OR ISNULL(SALDO_TOTAL, 0) <> 0))"
+}
+
+func (s *Service) Detalhes(ctx context.Context, usuario, produto string) ([]dto.EstoqueSaldo, error) {
+	items, _, err := s.consultar(ctx, paramsDetalhes(usuario, produto), true)
+	return items, err
+}
+
+func (s *Service) consultar(ctx context.Context, params ListParams, todos bool) ([]dto.EstoqueSaldo, int, error) {
 	filtroAlmox, err := s.filtroUsuario(ctx, params.Usuario)
 	if err != nil {
 		return nil, 0, err
 	}
-	params.FiltroAlmox = filtroAlmox
+	params.FiltroAlmox = filtroAlmoxConsulta(params, filtroAlmox)
 	params.FiltroDatabase = s.estoque.FiltroDatabase
 
 	userDB, _ := database.FromContext(ctx)
@@ -48,7 +80,7 @@ func (s *Service) List(ctx context.Context, params ListParams) ([]dto.EstoqueSal
 	}
 	defer func() { conn.Close() }()
 
-	items, total, err := listar(ctx, conn.db, conn.from, params)
+	items, total, err := lerConsulta(ctx, conn, params, todos)
 	if err != nil && !conn.own && (len(params.Grupos) > 0 || len(params.Subgrupos) > 0) && acessoNegado(err) {
 		conn.Close()
 		dbName := strings.TrimSpace(s.estoque.DatabaseName)
@@ -59,7 +91,7 @@ func (s *Service) List(ctx context.Context, params ListParams) ([]dto.EstoqueSal
 		if err != nil {
 			return nil, 0, err
 		}
-		items, total, err = listar(ctx, conn.db, conn.from, params)
+		items, total, err = lerConsulta(ctx, conn, params, todos)
 	}
 	if err != nil {
 		if viewAusente(err) {
@@ -71,6 +103,14 @@ func (s *Service) List(ctx context.Context, params ListParams) ([]dto.EstoqueSal
 		return nil, 0, err
 	}
 	return items, total, nil
+}
+
+func lerConsulta(ctx context.Context, conn *biConnection, params ListParams, todos bool) ([]dto.EstoqueSaldo, int, error) {
+	if todos {
+		items, err := listarTodos(ctx, conn.db, conn.from, params)
+		return items, len(items), err
+	}
+	return listar(ctx, conn.db, conn.from, params)
 }
 
 func (s *Service) Almoxarifados(ctx context.Context, usuario string) ([]dto.EstoqueAlmox, error) {

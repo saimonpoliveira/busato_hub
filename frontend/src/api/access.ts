@@ -17,12 +17,41 @@ export function isHomeScreen(screen: Pick<AppScreen, 'id' | 'code'>): boolean {
   return screen.id === HOME_SCREEN_ID || screen.code === HOME_SCREEN_CODE;
 }
 
-export function hasOnlyHomeAccess(screenCodes: string[] | undefined, restricted: boolean | undefined): boolean {
-  if (!restricted) {
-    return false;
+export function firstAvailableScreenPath(
+  modules: AppModule[] | undefined,
+  screenCodes: string[] | undefined,
+  restricted: boolean | undefined,
+): string | null {
+  if (restricted === false) {
+    return HOME_SCREEN_CODE;
   }
-  const otherScreens = screenCodes?.filter((code) => code !== HOME_SCREEN_CODE) ?? [];
-  return otherScreens.length === 0;
+
+  const allowed = new Set(screenCodes ?? []);
+  if (allowed.has(HOME_SCREEN_CODE)) {
+    return HOME_SCREEN_CODE;
+  }
+  if (allowed.has('/dashboards')) {
+    return '/dashboards';
+  }
+
+  const orderedModules = [
+    ...(modules ?? []).filter((module) => module.code !== 'configuracoes' && module.code !== 'principal'),
+    ...(modules ?? []).filter((module) => module.code === 'configuracoes'),
+  ];
+  for (const module of orderedModules) {
+    for (const screen of module.screens) {
+      if (allowed.has(screen.code)) {
+        return screen.code;
+      }
+    }
+  }
+
+  for (const code of REGISTERED_SCREEN_CODES) {
+    if (code !== HOME_SCREEN_CODE && allowed.has(code)) {
+      return code;
+    }
+  }
+  return null;
 }
 
 export interface AppScreen {
@@ -124,9 +153,6 @@ export function useUpdateUserScreenAccess() {
 }
 
 export function canAccessMenuScreen(screenCode: string, screenCodes: string[] | undefined): boolean {
-  if (screenCode === HOME_SCREEN_CODE) {
-    return true;
-  }
   if (!screenCodes?.length) {
     return false;
   }
@@ -160,25 +186,12 @@ export function canAccessScreen(pathname: string, screenCodes: string[] | undefi
     return true;
   }
 
-  const normalized = normalizePathname(pathname);
-  if (normalized === HOME_SCREEN_CODE) {
-    return true;
-  }
-
   if (!screenCodes?.length) {
     return false;
   }
 
   const screenCode = resolvePathToScreenCode(pathname);
   return canAccessMenuScreen(screenCode, screenCodes);
-}
-
-function isHomeMenuItem(item: MenuItem): boolean {
-  return Boolean(item && typeof item === 'object' && 'key' in item && item.key === '/');
-}
-
-function onlyHomeMenuItems(items: MenuItem[]): MenuItem[] {
-  return items.filter((item) => isHomeMenuItem(item));
 }
 
 export function filterMenuItemsByAccess(
@@ -188,18 +201,18 @@ export function filterMenuItemsByAccess(
   accessReady = false,
 ): MenuItem[] {
   if (!accessReady) {
-    return onlyHomeMenuItems(items);
+    return [];
   }
 
   if (restricted !== true) {
     if (restricted === false) {
       return items;
     }
-    return onlyHomeMenuItems(items);
+    return [];
   }
 
   if (!screenCodes?.length) {
-    return onlyHomeMenuItems(items);
+    return [];
   }
 
   return items

@@ -46,7 +46,9 @@ func completarGrupos(ctx context.Context, db *sqlx.DB, databaseName string, item
 		return nil
 	}
 
-	query, args, err := sqlx.In(fmt.Sprintf(`
+	porProduto := make(map[string]grupoProduto, len(codigos))
+	for _, lote := range lotesCodigos(codigos, 500) {
+		query, args, err := sqlx.In(fmt.Sprintf(`
 		SELECT
 			RTRIM(p.CPRODUTOS) AS cprodutos,
 			RTRIM(ISNULL(p.CGRUPO, '')) AS grupo_cod,
@@ -59,19 +61,18 @@ func completarGrupos(ctx context.Context, db *sqlx.DB, databaseName string, item
 		LEFT JOIN [%s].dbo.SSUBGRP s
 			ON RTRIM(s.GRP_COD) = RTRIM(p.CGRUPO)
 		 AND RTRIM(s.SGR_COD) = RTRIM(p.SGR_COD)
-		WHERE RTRIM(p.CPRODUTOS) IN (?)`, base, base, base), codigos)
-	if err != nil {
-		return fmt.Errorf("montar consulta de grupo: %w", err)
-	}
+		WHERE RTRIM(p.CPRODUTOS) IN (?)`, base, base, base), lote)
+		if err != nil {
+			return fmt.Errorf("montar consulta de grupo: %w", err)
+		}
 
-	var rows []grupoProduto
-	if err := db.SelectContext(ctx, &rows, db.Rebind(query), args...); err != nil {
-		return fmt.Errorf("ler grupo do produto: %w", err)
-	}
-
-	porProduto := make(map[string]grupoProduto, len(rows))
-	for _, row := range rows {
-		porProduto[strings.TrimSpace(row.CProdutos)] = row
+		var rows []grupoProduto
+		if err := db.SelectContext(ctx, &rows, db.Rebind(query), args...); err != nil {
+			return fmt.Errorf("ler grupo do produto: %w", err)
+		}
+		for _, row := range rows {
+			porProduto[strings.TrimSpace(row.CProdutos)] = row
+		}
 	}
 	for i := range items {
 		row, ok := porProduto[strings.TrimSpace(items[i].CProdutos)]
@@ -82,6 +83,21 @@ func completarGrupos(ctx context.Context, db *sqlx.DB, databaseName string, item
 		items[i].Subgrupo = rotuloGrupo(row.SubCod, row.Subgrupo)
 	}
 	return nil
+}
+
+func lotesCodigos(codigos []string, tamanho int) [][]string {
+	if tamanho < 1 {
+		tamanho = 1
+	}
+	lotes := make([][]string, 0, (len(codigos)+tamanho-1)/tamanho)
+	for inicio := 0; inicio < len(codigos); inicio += tamanho {
+		fim := inicio + tamanho
+		if fim > len(codigos) {
+			fim = len(codigos)
+		}
+		lotes = append(lotes, codigos[inicio:fim])
+	}
+	return lotes
 }
 
 func listarGrupos(ctx context.Context, db *sqlx.DB, databaseName string) ([]dto.EstoqueGrupo, error) {

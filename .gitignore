@@ -1,0 +1,39 @@
+# Environment
+.env
+.env.local
+.env.*.local
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Backend (Go)
+backend/bin/
+backend/tmp/
+backend/data/*.db
+backend/data/*.db-*
+backend/data/*.db-journal
+backend/data/*.key
+backend/internal/database/data/*.db
+backend/internal/database/data/*.db-*
+backend/internal/database/data/*.key
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# Frontend (Node)
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+*.log
+npm-debug.log*

@@ -65,6 +65,21 @@ func TestControlMigrationWithoutStaging(t *testing.T) {
 		t.Fatalf("app_screens deveria ter registros semeados")
 	}
 
+	var principalScreens int
+	if err := db.Get(&principalScreens, `
+		SELECT COUNT(*)
+		FROM app_module_screens ms
+		INNER JOIN app_modules m ON m.id = ms.module_id
+		INNER JOIN app_screens s ON s.id = ms.screen_id
+		WHERE m.code = 'principal'
+		  AND s.code IN ('/', '/dashboards')
+	`); err != nil {
+		t.Fatalf("contar telas de Principal: %v", err)
+	}
+	if principalScreens != 2 {
+		t.Fatalf("Principal deveria agrupar Início e Painéis, obteve %d", principalScreens)
+	}
+
 	var comprasScreens int
 	if err := db.Get(&comprasScreens, `
 		SELECT COUNT(*)

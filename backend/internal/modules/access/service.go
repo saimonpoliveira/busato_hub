@@ -34,7 +34,13 @@ func (s *Service) GetUserAccess(ctx context.Context, userID string) (dto.UserScr
 		return dto.UserScreenAccessResponse{}, err
 	}
 
-	screenIDs, screenCodes = ensureHomeScreenAccess(screenIDs, screenCodes)
+	configured, err := s.repo.UserAccessConfigured(ctx, userID)
+	if err != nil {
+		return dto.UserScreenAccessResponse{}, err
+	}
+	if !configured {
+		screenIDs, screenCodes = ensureDefaultScreenAccess(screenIDs, screenCodes)
+	}
 
 	return dto.UserScreenAccessResponse{
 		UserID:      userID,
@@ -50,10 +56,10 @@ func (s *Service) SetUserAccess(ctx context.Context, userID string, screenIDs []
 		return fmt.Errorf("usuário inválido")
 	}
 
-	unique := make(map[int]struct{}, len(screenIDs)+1)
-	normalized := make([]int, 0, len(screenIDs)+1)
+	unique := make(map[int]struct{}, len(screenIDs))
+	normalized := make([]int, 0, len(screenIDs))
 
-	for _, screenID := range append(screenIDs, HomeScreenID) {
+	for _, screenID := range screenIDs {
 		if screenID <= 0 {
 			continue
 		}
@@ -71,7 +77,10 @@ func (s *Service) SetUserAccess(ctx context.Context, userID string, screenIDs []
 		normalized = append(normalized, screenID)
 	}
 
-	return s.repo.ReplaceUserScreenIDs(ctx, userID, normalized)
+	if err := s.repo.ReplaceUserScreenIDs(ctx, userID, normalized); err != nil {
+		return err
+	}
+	return s.repo.MarkUserAccessConfigured(ctx, userID)
 }
 
 func (s *Service) GetMyAccess(ctx context.Context, userID string) (dto.MyScreenAccessResponse, error) {

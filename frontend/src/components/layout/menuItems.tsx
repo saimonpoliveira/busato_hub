@@ -68,6 +68,7 @@ export const DASHBOARDS_LABEL = 'Dashboards';
 
 export const PAINEIS_PATH = '/dashboards';
 export const PAINEIS_LABEL = 'Painéis';
+export const PRINCIPAL_MODULE_CODE = 'principal';
 
 export const EMPRESAS_PATH = '/monitor-dfe/empresas';
 export const EMPRESAS_LABEL = 'Empresas';
@@ -79,7 +80,7 @@ export const CONSULTA_DFE_PATH = '/monitor-dfe/consulta';
 export const CONSULTA_DFE_LABEL = 'Consulta DF-e';
 
 export const CONSULTA_ESTOQUE_MULTI_PATH = '/estoque/consulta-multi-empresa';
-export const CONSULTA_ESTOQUE_MULTI_LABEL = 'Consulta estoque multi-empresa';
+export const CONSULTA_ESTOQUE_MULTI_LABEL = 'Estoque multi-empresa';
 
 export const REGISTERED_SCREEN_CODES = [
   '/',
@@ -133,6 +134,9 @@ function moduleIcon(code: string): ReactNode {
   if (code === 'estoque') {
     return <InboxOutlined />;
   }
+  if (code === PRINCIPAL_MODULE_CODE) {
+    return <HomeOutlined />;
+  }
   return <AppstoreOutlined />;
 }
 
@@ -168,6 +172,10 @@ function screenIcon(code: string): ReactNode {
       return <FileSearchOutlined />;
     case CONSULTA_ESTOQUE_MULTI_PATH:
       return <InboxOutlined />;
+    case '/':
+      return <HomeOutlined />;
+    case PAINEIS_PATH:
+      return <DashboardOutlined />;
     default:
       return <FileTextOutlined />;
   }
@@ -189,7 +197,7 @@ function toModuleMenuItem(module: MenuModule): MenuItem {
 export function buildMenuItems(modules: MenuModule[] | undefined): MenuItem[] {
   const visible = (modules ?? []).filter((module) => module.screens.length > 0);
   const moduleItems = visible
-    .filter((module) => module.code !== 'configuracoes')
+    .filter((module) => module.code !== 'configuracoes' && module.code !== PRINCIPAL_MODULE_CODE)
     .map(toModuleMenuItem);
   const settingsItems = visible
     .filter((module) => module.code === 'configuracoes')

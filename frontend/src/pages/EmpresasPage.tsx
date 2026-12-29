@@ -399,7 +399,7 @@ export function EmpresasPage() {
             Cadastre empresas com CNPJ ou condomínios rurais. O tipo não muda depois do cadastro.
           </Paragraph>
         </div>
-        <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>Nova empresa</Button>
+        <Button type="primary" icon={<PlusOutlined />} onClick={openCreate} style={{ marginTop: 12 }}>Nova empresa</Button>
       </div>
 
       <div className="crud-grid-fill" style={{ flex: 1, minHeight: 0 }}>
