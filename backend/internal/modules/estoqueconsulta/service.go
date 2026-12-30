@@ -114,10 +114,20 @@ func lerConsulta(ctx context.Context, conn *biConnection, params ListParams, tod
 }
 
 func (s *Service) Almoxarifados(ctx context.Context, usuario string) ([]dto.EstoqueAlmox, error) {
-	filtroAlmox, err := s.filtroUsuario(ctx, usuario)
+	return s.almoxarifados(ctx, ListParams{Usuario: usuario}, false)
+}
+
+func (s *Service) AlmoxarifadosRelacionados(ctx context.Context, params ListParams) ([]dto.EstoqueAlmox, error) {
+	return s.almoxarifados(ctx, params, true)
+}
+
+func (s *Service) almoxarifados(ctx context.Context, params ListParams, relacionados bool) ([]dto.EstoqueAlmox, error) {
+	filtroAlmox, err := s.filtroUsuario(ctx, params.Usuario)
 	if err != nil {
 		return nil, err
 	}
+	params.FiltroAlmox = filtroAlmox
+	params.FiltroDatabase = s.estoque.FiltroDatabase
 
 	userDB, _ := database.FromContext(ctx)
 	conn, err := openBIConnection(ctx, s.base, s.estoque, userDB)
@@ -126,7 +136,7 @@ func (s *Service) Almoxarifados(ctx context.Context, usuario string) ([]dto.Esto
 	}
 	defer func() { conn.Close() }()
 
-	items, err := listarAlmoxarifados(ctx, conn.db, conn.from, filtroAlmox)
+	items, err := lerAlmoxarifadosConsulta(ctx, conn, params, relacionados)
 	if err != nil && !conn.own && acessoNegado(err) {
 		conn.Close()
 		dbName := strings.TrimSpace(s.estoque.DatabaseName)
@@ -137,7 +147,7 @@ func (s *Service) Almoxarifados(ctx context.Context, usuario string) ([]dto.Esto
 		if err != nil {
 			return nil, err
 		}
-		items, err = listarAlmoxarifados(ctx, conn.db, conn.from, filtroAlmox)
+		items, err = lerAlmoxarifadosConsulta(ctx, conn, params, relacionados)
 	}
 	if err != nil {
 		if viewAusente(err) {
@@ -148,8 +158,52 @@ func (s *Service) Almoxarifados(ctx context.Context, usuario string) ([]dto.Esto
 	return items, nil
 }
 
+func lerAlmoxarifadosConsulta(ctx context.Context, conn *biConnection, params ListParams, relacionados bool) ([]dto.EstoqueAlmox, error) {
+	if relacionados {
+		return listarAlmoxarifadosRelacionados(ctx, conn.db, conn.from, params)
+	}
+	return listarAlmoxarifados(ctx, conn.db, conn.from, params.FiltroAlmox)
+}
+
 func (s *Service) Grupos(ctx context.Context) ([]dto.EstoqueGrupo, error) {
 	return listarGrupos(ctx, s.filtrosDB, s.estoque.FiltroDatabase)
+}
+
+func (s *Service) GruposRelacionados(ctx context.Context, params ListParams) ([]dto.EstoqueGrupo, error) {
+	filtroAlmox, err := s.filtroUsuario(ctx, params.Usuario)
+	if err != nil {
+		return nil, err
+	}
+	params.FiltroAlmox = filtroAlmox
+	params.FiltroDatabase = s.estoque.FiltroDatabase
+
+	userDB, _ := database.FromContext(ctx)
+	conn, err := openBIConnection(ctx, s.base, s.estoque, userDB)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { conn.Close() }()
+
+	items, err := listarGruposRelacionados(ctx, conn.db, conn.from, s.estoque.FiltroDatabase, params)
+	if err != nil && !conn.own && acessoNegado(err) {
+		conn.Close()
+		dbName := strings.TrimSpace(s.estoque.DatabaseName)
+		if dbName == "" {
+			dbName = "PSGA_BI"
+		}
+		conn, err = openBIFallback(ctx, s.base, s.estoque, dbName)
+		if err != nil {
+			return nil, err
+		}
+		items, err = listarGruposRelacionados(ctx, conn.db, conn.from, s.estoque.FiltroDatabase, params)
+	}
+	if err != nil {
+		if viewAusente(err) {
+			return nil, ErrViewAusente
+		}
+		return nil, fmt.Errorf("%s", conn.redactMessage(err.Error()))
+	}
+	return items, nil
 }
 
 func (s *Service) Subgrupos(ctx context.Context, grupos []string) ([]dto.EstoqueSubgrupo, error) {

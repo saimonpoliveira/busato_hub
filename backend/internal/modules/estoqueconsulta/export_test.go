@@ -8,6 +8,21 @@ import (
 	"github.com/xuri/excelize/v2"
 )
 
+func TestExportacaoProdutosExigeUmAlmoxarifado(t *testing.T) {
+	if err := validarExportacaoProdutos("produtos", nil); err == nil {
+		t.Fatal("visão produtos sem almoxarifado deveria recusar a exportação")
+	}
+	if err := validarExportacaoProdutos("produtos", []string{"101", "102"}); err == nil {
+		t.Fatal("visão produtos com mais de um almoxarifado deveria recusar a exportação")
+	}
+	if err := validarExportacaoProdutos("produtos", []string{"101"}); err != nil {
+		t.Fatalf("visão produtos com um almoxarifado deveria exportar: %v", err)
+	}
+	if err := validarExportacaoProdutos("almoxarifados", nil); err != nil {
+		t.Fatalf("visão por almoxarifado não deveria exigir um único almoxarifado: %v", err)
+	}
+}
+
 func TestColunasExportacaoAlmoxarifadoSeparaCodigoEDescricao(t *testing.T) {
 	colunas := colunasExportacao("almoxarifado")
 	if len(colunas) != 2 || colunas[0].chave != "amx_codigo" || colunas[1].chave != "almox_desc" {

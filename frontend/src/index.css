@@ -63,6 +63,13 @@ html[data-theme='dark'] .ant-input-affix-wrapper input:-webkit-autofill:focus {
   min-height: 0;
 }
 
+.app-sidebar-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 99;
+  background: rgba(0, 0, 0, 0.35);
+}
+
 .estoque-consulta-empilhada {
   display: flex;
   flex-direction: column;

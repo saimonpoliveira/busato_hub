@@ -1,4 +1,5 @@
-import { Layout, Menu, Typography, theme } from 'antd';
+import { MenuFoldOutlined } from '@ant-design/icons';
+import { Button, Layout, Menu, Typography, theme } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -11,9 +12,12 @@ const { Title } = Typography;
 
 export const SIDEBAR_WIDTH = 290;
 export const SIDEBAR_COLLAPSED_WIDTH = 60;
+export const SIDEBAR_JANELA_ESTREITA = 992;
 
 interface SidebarMenuProps {
   collapsed: boolean;
+  hidden?: boolean;
+  onCollapse?: () => void;
 }
 
 function getOpenKeys(pathname: string, items: MenuItem[]): string[] {
@@ -77,7 +81,7 @@ function selectedMenuKeys(pathname: string, items: MenuItem[]): string[] {
   return leaves.filter((leaf) => leaf.screenCode === matchedCode).map((leaf) => leaf.key);
 }
 
-export function SidebarMenu({ collapsed }: SidebarMenuProps) {
+export function SidebarMenu({ collapsed, hidden = false, onCollapse }: SidebarMenuProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const { isDark } = useTheme();
@@ -132,6 +136,9 @@ export function SidebarMenu({ collapsed }: SidebarMenuProps) {
         left: 0,
         top: 0,
         bottom: 0,
+        zIndex: 100,
+        display: hidden ? 'none' : undefined,
+        boxShadow: collapsed ? undefined : '4px 0 16px rgba(0, 0, 0, 0.18)',
         borderRight: isDark ? undefined : `1px solid ${token.colorBorder}`,
       }}
     >
@@ -140,8 +147,8 @@ export function SidebarMenu({ collapsed }: SidebarMenuProps) {
           height: 64,
           display: 'flex',
           alignItems: 'center',
-          justifyContent: collapsed ? 'center' : 'flex-start',
-          padding: collapsed ? 0 : '0 24px',
+          justifyContent: collapsed ? 'center' : 'space-between',
+          padding: collapsed ? 0 : '0 8px 0 24px',
           borderBottom: `1px solid ${isDark ? 'rgba(255,255,255,0.1)' : token.colorBorder}`,
         }}
       >
@@ -155,6 +162,15 @@ export function SidebarMenu({ collapsed }: SidebarMenuProps) {
         >
           {collapsed ? 'BH' : 'Busato Hub'}
         </Title>
+        {!collapsed && (
+          <Button
+            type="text"
+            icon={<MenuFoldOutlined />}
+            onClick={onCollapse}
+            aria-label="Fechar menu"
+            style={{ color: isDark ? '#fff' : token.colorText }}
+          />
+        )}
       </div>
       <Menu
         key={menuInstanceKey}

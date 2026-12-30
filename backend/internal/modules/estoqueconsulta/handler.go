@@ -62,6 +62,11 @@ func (h *Handler) Exportar(c *gin.Context) {
 	usuarioID, _ := usuario.(string)
 
 	visao := visaoConsulta(c.Query("visao"))
+	almoxarifados := codigosConsulta(c.Query("almoxarifados"))
+	if err := validarExportacaoProdutos(visao, almoxarifados); err != nil {
+		writeError(c, err)
+		return
+	}
 	items, err := h.service.Export(c.Request.Context(), ListParams{
 		Search:        c.Query("search"),
 		Situacao:      situacaoConsulta(c.Query("situacao")),
@@ -69,7 +74,7 @@ func (h *Handler) Exportar(c *gin.Context) {
 		Usuario:       usuarioID,
 		Grupos:        codigosConsulta(c.Query("grupos")),
 		Subgrupos:     codigosConsulta(c.Query("subgrupos")),
-		Almoxarifados: codigosConsulta(c.Query("almoxarifados")),
+		Almoxarifados: almoxarifados,
 		Visao:         visao,
 	})
 	if err != nil {
@@ -109,7 +114,25 @@ func (h *Handler) Detalhes(c *gin.Context) {
 func (h *Handler) Almoxarifados(c *gin.Context) {
 	usuario, _ := c.Get("userID")
 	usuarioID, _ := usuario.(string)
-	items, err := h.service.Almoxarifados(c.Request.Context(), usuarioID)
+	params := ListParams{
+		Search:        c.Query("search"),
+		Situacao:      situacaoConsulta(c.Query("situacao")),
+		Saldos:        saldosConsultaQuery(c.Query("saldos"), c.Query("saldo")),
+		Usuario:       usuarioID,
+		Grupos:        codigosConsulta(c.Query("grupos")),
+		Subgrupos:     codigosConsulta(c.Query("subgrupos")),
+		Almoxarifados: codigosConsulta(c.Query("almoxarifados")),
+		Visao:         "produtos",
+	}
+	var (
+		items []dto.EstoqueAlmox
+		err   error
+	)
+	if strings.TrimSpace(c.Query("relacionados")) == "1" {
+		items, err = h.service.AlmoxarifadosRelacionados(c.Request.Context(), params)
+	} else {
+		items, err = h.service.Almoxarifados(c.Request.Context(), usuarioID)
+	}
 	if err != nil {
 		writeError(c, err)
 		return
@@ -118,7 +141,26 @@ func (h *Handler) Almoxarifados(c *gin.Context) {
 }
 
 func (h *Handler) Grupos(c *gin.Context) {
-	items, err := h.service.Grupos(c.Request.Context())
+	var (
+		items []dto.EstoqueGrupo
+		err   error
+	)
+	if strings.TrimSpace(c.Query("relacionados")) == "1" {
+		usuario, _ := c.Get("userID")
+		usuarioID, _ := usuario.(string)
+		items, err = h.service.GruposRelacionados(c.Request.Context(), ListParams{
+			Search:        c.Query("search"),
+			Situacao:      situacaoConsulta(c.Query("situacao")),
+			Saldos:        saldosConsultaQuery(c.Query("saldos"), c.Query("saldo")),
+			Usuario:       usuarioID,
+			Grupos:        codigosConsulta(c.Query("grupos")),
+			Subgrupos:     codigosConsulta(c.Query("subgrupos")),
+			Almoxarifados: codigosConsulta(c.Query("almoxarifados")),
+			Visao:         "produtos",
+		})
+	} else {
+		items, err = h.service.Grupos(c.Request.Context())
+	}
 	if err != nil {
 		writeError(c, err)
 		return
@@ -174,7 +216,7 @@ func situacaoConsulta(value string) string {
 
 func writeError(c *gin.Context, err error) {
 	switch {
-	case errors.Is(err, ErrViewAusente), errors.Is(err, ErrFiltroAlmox):
+	case errors.Is(err, ErrViewAusente), errors.Is(err, ErrFiltroAlmox), errors.Is(err, ErrExportacaoProdutosAlmox):
 		c.JSON(http.StatusBadRequest, dto.MessageResponse{Message: err.Error()})
 	case errors.Is(err, ErrSemConexaoBI):
 		c.JSON(http.StatusBadGateway, dto.MessageResponse{Message: err.Error()})

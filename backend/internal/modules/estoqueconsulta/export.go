@@ -52,6 +52,16 @@ var colunasExportacaoSempre = []string{
 	"saldo_total",
 }
 
+func validarExportacaoProdutos(visao string, almoxarifados []string) error {
+	if visao != "produtos" {
+		return nil
+	}
+	if len(almoxarifados) != 1 {
+		return ErrExportacaoProdutosAlmox
+	}
+	return nil
+}
+
 func colunasExportacaoVisao(pedido, visao string) []colunaPlanilha {
 	colunas := garantirColunas(colunasExportacao(pedido), colunasExportacaoSempre)
 	colunas = ordenarColunasExportacao(colunas)

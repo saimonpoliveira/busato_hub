@@ -5,6 +5,69 @@ import (
 	"testing"
 )
 
+func TestConsultaGruposRelacionadosUsaProdutosFiltrados(t *testing.T) {
+	sql, _, err := consultaGruposRelacionadosSQL("dbo.VW_SALDO_PRODUTO_ALMOX_UNIFICADO", "PSGA", ListParams{
+		Situacao:       "ativos",
+		Almoxarifados:  []string{"104"},
+		FiltroDatabase: "PSGA",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(sql, "FROM [PSGA].dbo.SPRODUTO p") {
+		t.Fatalf("deveria ler os grupos dos produtos filtrados: %s", sql)
+	}
+	if !strings.Contains(sql, "SELECT cprodutos FROM (") || !strings.Contains(sql, "GROUP BY RTRIM(ISNULL(CPRODUTOS, ''))") {
+		t.Fatalf("deveria restringir aos produtos filtrados: %s", sql)
+	}
+	if !strings.Contains(sql, "RTRIM(v.AMX_CODIGO)") {
+		t.Fatalf("deveria respeitar o filtro de almoxarifado: %s", sql)
+	}
+}
+
+func TestConsultaGruposRelacionadosRespeitaSituacaoESaldo(t *testing.T) {
+	sql, _, err := consultaGruposRelacionadosSQL("dbo.VW_SALDO_PRODUTO_ALMOX_UNIFICADO", "PSGA", ListParams{
+		Situacao:       "ativos",
+		Saldos:         []string{"pf"},
+		Almoxarifados:  []string{"104"},
+		FiltroDatabase: "PSGA",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(sql, "ISNULL(INATIVO, 0) = 0") {
+		t.Fatalf("deveria respeitar a situação: %s", sql)
+	}
+	if !strings.Contains(sql, "ISNULL(saldo_psga, 0) <> 0") {
+		t.Fatalf("deveria respeitar o filtro de saldo: %s", sql)
+	}
+}
+
+func TestConsultaAlmoxarifadosRelacionadosUsaProdutosFiltrados(t *testing.T) {
+	sql, _ := consultaAlmoxarifadosRelacionadosSQL("dbo.VW_SALDO_PRODUTO_ALMOX_UNIFICADO", ListParams{
+		Situacao:       "ativos",
+		Search:         "parafuso",
+		Grupos:         []string{"10"},
+		Saldos:         []string{"pf"},
+		FiltroDatabase: "PSGA",
+	})
+	if !strings.Contains(sql, "GROUP BY RTRIM(ISNULL(v.AMX_CODIGO, ''))") {
+		t.Fatalf("deveria agrupar por almoxarifado: %s", sql)
+	}
+	if !strings.Contains(sql, "ISNULL(INATIVO, 0) = 0") {
+		t.Fatalf("deveria respeitar a situação dos produtos: %s", sql)
+	}
+	if !strings.Contains(sql, "ISNULL(SALDO_PSGA, 0) <> 0") {
+		t.Fatalf("deveria respeitar o saldo do próprio almoxarifado: %s", sql)
+	}
+	if strings.Contains(sql, "ISNULL(saldo_psga, 0) <> 0") {
+		t.Fatalf("não deveria usar o saldo agregado do produto: %s", sql)
+	}
+	if !strings.Contains(sql, "RTRIM(p.CGRUPO)") {
+		t.Fatalf("deveria respeitar o filtro de grupo: %s", sql)
+	}
+}
+
 func TestConsultaProdutosAgrupaSaldosEValores(t *testing.T) {
 	sql, _ := consultaProdutosSQL("dbo.VW_SALDO_PRODUTO_ALMOX_UNIFICADO", ListParams{Situacao: "todos"})
 	if !strings.Contains(sql, "GROUP BY") {

@@ -8,7 +8,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { RequireScreenAccess } from '../auth/RequireScreenAccess';
 import { APP_HEADER_BASE_HEIGHT } from '../../preferences/dbRecordNavigatorPreferences';
 import { DbRecordNavigator } from '../../screen';
-import { SidebarMenu, SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_WIDTH } from './SidebarMenu';
+import { SidebarMenu, SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_JANELA_ESTREITA } from './SidebarMenu';
 import { ThemeToggle } from './ThemeToggle';
 
 const { Header, Content } = Layout;
@@ -17,6 +17,7 @@ const { Text } = Typography;
 
 export function AppLayout() {
   const [collapsed, setCollapsed] = useState(true);
+  const [janelaEstreita, setJanelaEstreita] = useState(() => window.innerWidth < SIDEBAR_JANELA_ESTREITA);
   const userChangedRef = useRef(false);
   const queryClient = useQueryClient();
   const { userId, logout } = useAuth();
@@ -41,6 +42,13 @@ export function AppLayout() {
     }
     setCollapsed(preferencesQuery.data?.[PREF_SIDEBAR_COLLAPSED] !== 'false');
   }, [preferencesQuery.data, preferencesQuery.isFetched]);
+
+  useEffect(() => {
+    const atualizar = () => setJanelaEstreita(window.innerWidth < SIDEBAR_JANELA_ESTREITA);
+    atualizar();
+    window.addEventListener('resize', atualizar);
+    return () => window.removeEventListener('resize', atualizar);
+  }, []);
   const {
     token: { colorBgContainer, colorBgLayout, borderRadiusLG, colorBorder },
   } = theme.useToken();
@@ -50,10 +58,26 @@ export function AppLayout() {
     navigate('/login', { replace: true });
   };
 
+  const definirCollapsed = (proximo: boolean) => {
+    userChangedRef.current = true;
+    setCollapsed(proximo);
+    salvarSidebar(proximo);
+  };
+
+  const sidebarOculta = janelaEstreita && collapsed;
+  const margemEsquerda = janelaEstreita ? 0 : SIDEBAR_COLLAPSED_WIDTH;
+
   return (
     <Layout style={{ minHeight: '100vh', background: colorBgLayout }}>
-      <SidebarMenu collapsed={collapsed} />
-      <Layout style={{ marginLeft: collapsed ? SIDEBAR_COLLAPSED_WIDTH : SIDEBAR_WIDTH, transition: 'margin-left 0.2s', background: colorBgLayout, minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+      <SidebarMenu collapsed={collapsed} hidden={sidebarOculta} onCollapse={() => definirCollapsed(true)} />
+      {!collapsed && (
+        <div
+          className="app-sidebar-backdrop"
+          onClick={() => definirCollapsed(true)}
+          aria-hidden="true"
+        />
+      )}
+      <Layout style={{ marginLeft: margemEsquerda, transition: 'margin-left 0.2s', background: colorBgLayout, minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
         <Header
           style={{
             padding: '0 24px',
@@ -71,14 +95,7 @@ export function AppLayout() {
             <Button
               type="text"
               icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-              onClick={() => {
-                userChangedRef.current = true;
-                setCollapsed((atual) => {
-                  const proximo = !atual;
-                  salvarSidebar(proximo);
-                  return proximo;
-                });
-              }}
+              onClick={() => definirCollapsed(!collapsed)}
             />
             <DbRecordNavigator preview={navigatorPreview} />
           </div>

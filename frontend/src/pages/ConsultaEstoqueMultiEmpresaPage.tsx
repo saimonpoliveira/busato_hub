@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FilterOutlined } from '@ant-design/icons';
-import { Alert, App, Badge, Button, Card, Input, Pagination, Radio, Select, Spin, Splitter, Typography } from 'antd';
+import { Alert, App, Badge, Button, Card, Input, Modal, Pagination, Radio, Select, Spin, Splitter, Typography } from 'antd';
 import type { ColDef, GridApi, GridReadyEvent, ICellRendererParams, RowClassParams, RowClickedEvent, RowStyle } from 'ag-grid-community';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client';
@@ -20,9 +20,11 @@ import { formatDecimal } from '../utils/formatNumber';
 
 const { Title } = Typography;
 
-const COLUNAS_OCULTAS_PADRAO = ['cprodutos', 'descricao', 'grupo', 'valor_psga', 'valor_fho', 'valor_total'];
+const COLUNAS_OCULTAS_PADRAO = ['cprodutos', 'descricao', 'grupo', 'subgrupo', 'sessao', 'prateleira', 'saldo_total', 'valor_psga', 'valor_fho', 'valor_total'];
 const STORAGE_COLUNAS_ALMOX = 'estoque:consulta-multi-empresa';
 const STORAGE_COLUNAS_PRODUTOS = 'estoque:consulta-multi-empresa-produtos';
+const STORAGE_COLUNAS_DETALHES = 'estoque:consulta-multi-empresa-detalhes-v2';
+const COLUNAS_OCULTAS_NOVO_PADRAO = ['sessao', 'prateleira', 'saldo_total'];
 
 function aplicarPadraoProdutoCompleto(storageKey: string) {
   const flag = `busato-hub-grid-cols-migrated:${storageKey}:produto-completo-padrao`;
@@ -44,10 +46,38 @@ function aplicarPadraoProdutoCompleto(storageKey: string) {
 
 aplicarPadraoProdutoCompleto(STORAGE_COLUNAS_ALMOX);
 aplicarPadraoProdutoCompleto(STORAGE_COLUNAS_PRODUTOS);
-const COLUNAS_DETALHE_OCULTAS_PADRAO = ['valor_psga', 'valor_fho', 'valor_total'];
+
+function aplicarPadraoColunasOcultas(storageKey: string) {
+  const flag = `busato-hub-grid-cols-migrated:${storageKey}:ocultar-saldo-total-sessao-prateleira`;
+  if (localStorage.getItem(flag)) return;
+  localStorage.setItem(flag, '1');
+  if (!hasStoredColumnVisibility(storageKey)) return;
+  const hidden = loadHiddenColumnKeys(storageKey);
+  for (const key of COLUNAS_OCULTAS_NOVO_PADRAO) hidden.add(key);
+  saveHiddenColumnKeys(storageKey, [...hidden]);
+}
+
+aplicarPadraoColunasOcultas(STORAGE_COLUNAS_ALMOX);
+aplicarPadraoColunasOcultas(STORAGE_COLUNAS_PRODUTOS);
+aplicarPadraoColunasOcultas(STORAGE_COLUNAS_DETALHES);
+
+function aplicarPadraoSubgrupoOculto(storageKey: string) {
+  const flag = `busato-hub-grid-cols-migrated:${storageKey}:ocultar-subgrupo`;
+  if (localStorage.getItem(flag)) return;
+  localStorage.setItem(flag, '1');
+  if (!hasStoredColumnVisibility(storageKey)) return;
+  const hidden = loadHiddenColumnKeys(storageKey);
+  hidden.add('subgrupo');
+  saveHiddenColumnKeys(storageKey, [...hidden]);
+}
+
+aplicarPadraoSubgrupoOculto(STORAGE_COLUNAS_ALMOX);
+aplicarPadraoSubgrupoOculto(STORAGE_COLUNAS_PRODUTOS);
+const COLUNAS_DETALHE_OCULTAS_PADRAO = ['sessao', 'prateleira', 'saldo_total', 'valor_psga', 'valor_fho', 'valor_total'];
 const COLUNAS_SALDO_VALOR = ['saldo_psga', 'saldo_fho', 'saldo_total', 'valor_psga', 'valor_fho', 'valor_total'];
 const SEM_COLUNAS_OCULTAS: string[] = [];
 const PREF_FILTROS = 'estoque_consulta_multi_filtros';
+const PREF_FILTROS_ABERTOS = 'estoque_consulta_multi_filtros_abertos';
 const PREF_DETALHES = 'estoque_consulta_multi_detalhes';
 const PREF_SEPARADOR = 'estoque_consulta_multi_separador';
 const PREF_VISAO = 'estoque_consulta_multi_visao';
@@ -68,6 +98,7 @@ function parseLarguraDetalhes(raw: string | undefined): number {
 
 interface FiltrosGuardados {
   situacao: SituacaoEstoque;
+  saldos: SaldoEstoque[];
   grupos: string[];
   subgrupos: string[];
   almoxarifados: string[];
@@ -78,14 +109,21 @@ function codigosGuardados(value: unknown): string[] {
   return value.filter((item): item is string => typeof item === 'string' && item.trim() !== '').map((item) => item.trim());
 }
 
+function saldosGuardados(value: unknown): SaldoEstoque[] {
+  const permitidos = new Set<SaldoEstoque>(['com_saldo', 'sem_saldo', 'pf', 'sem_pf', 'fho', 'sem_fho']);
+  const saldos = codigosGuardados(value).filter((item): item is SaldoEstoque => permitidos.has(item as SaldoEstoque));
+  return saldosSemConflito([], saldos);
+}
+
 function parseFiltrosGuardados(raw: string | undefined): FiltrosGuardados {
-  const padrao: FiltrosGuardados = { situacao: 'ativos', grupos: [], subgrupos: [], almoxarifados: [] };
+  const padrao: FiltrosGuardados = { situacao: 'ativos', saldos: [], grupos: [], subgrupos: [], almoxarifados: [] };
   if (!raw) return padrao;
   try {
     const parsed = JSON.parse(raw) as Partial<FiltrosGuardados>;
     const situacao = parsed.situacao === 'inativos' || parsed.situacao === 'todos' ? parsed.situacao : 'ativos';
     return {
       situacao,
+      saldos: saldosGuardados(parsed.saldos),
       grupos: codigosGuardados(parsed.grupos),
       subgrupos: codigosGuardados(parsed.subgrupos),
       almoxarifados: codigosGuardados(parsed.almoxarifados),
@@ -306,6 +344,10 @@ export function ConsultaEstoqueMultiEmpresaPage() {
   const [filtrosProntos, setFiltrosProntos] = useState(false);
   const [filtrosAbertos, setFiltrosAbertos] = useState(false);
   const [exportando, setExportando] = useState(false);
+  const [dialogoAlmoxExportacao, setDialogoAlmoxExportacao] = useState(false);
+  const [almoxExportacao, setAlmoxExportacao] = useState<string>();
+  const [almoxarifadosDialogo, setAlmoxarifadosDialogo] = useState<EstoqueAlmox[]>([]);
+  const [carregandoAlmoxDialogo, setCarregandoAlmoxDialogo] = useState(false);
   const [visao, setVisao] = useState<VisaoEstoque>('almoxarifados');
   const [produtoSelecionado, setProdutoSelecionado] = useState<EstoqueSaldo | null>(null);
   const [detalhesAberto, setDetalhesAberto] = useState(false);
@@ -337,9 +379,11 @@ export function ConsultaEstoqueMultiEmpresaPage() {
     if (!preferencesQuery.isFetched || filtrosProntos) return;
     const stored = parseFiltrosGuardados(preferencesQuery.data?.[PREF_FILTROS]);
     setSituacao(stored.situacao);
+    setSaldosSelecionados(stored.saldos);
     setGrupos(stored.grupos);
     setSubgrupos(stored.subgrupos);
     setAlmoxarifados(stored.almoxarifados);
+    setFiltrosAbertos(preferencesQuery.data?.[PREF_FILTROS_ABERTOS] === 'true');
     setDetalhesAberto(preferencesQuery.data?.[PREF_DETALHES] === 'true');
     setLarguraDetalhes(parseLarguraDetalhes(preferencesQuery.data?.[PREF_SEPARADOR]));
     setVisao(parseVisaoGuardada(preferencesQuery.data?.[PREF_VISAO]));
@@ -353,6 +397,14 @@ export function ConsultaEstoqueMultiEmpresaPage() {
       queryClient.setQueryData(['preferences'], all);
     },
     onError: () => message.warning('Não foi possível guardar os filtros.'),
+  });
+
+  const { mutate: salvarFiltrosAbertos } = useMutation({
+    mutationFn: (value: boolean) => updatePreferences({ [PREF_FILTROS_ABERTOS]: String(value) }),
+    onSuccess: (all) => {
+      queryClient.setQueryData(['preferences'], all);
+    },
+    onError: () => message.warning('Não foi possível guardar o estado dos filtros.'),
   });
 
   const { mutate: salvarDetalhes } = useMutation({
@@ -386,10 +438,10 @@ export function ConsultaEstoqueMultiEmpresaPage() {
       return;
     }
     const timer = window.setTimeout(() => {
-      salvarFiltros(JSON.stringify({ situacao, grupos, subgrupos, almoxarifados }));
+      salvarFiltros(JSON.stringify({ situacao, saldos: saldosSelecionados, grupos, subgrupos, almoxarifados }));
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [almoxarifados, filtrosProntos, grupos, salvarFiltros, situacao, subgrupos]);
+  }, [almoxarifados, filtrosProntos, grupos, saldosSelecionados, salvarFiltros, situacao, subgrupos]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -399,11 +451,21 @@ export function ConsultaEstoqueMultiEmpresaPage() {
     return () => window.clearTimeout(timer);
   }, [draft]);
 
+  const filtrosCombos = {
+    search,
+    situacao,
+    saldos: saldosSelecionados.join(','),
+    subgrupos: subgrupos.join(','),
+  };
+
   const gruposQuery = useQuery({
-    queryKey: ['estoque-consulta-multi-grupos'],
+    queryKey: ['estoque-consulta-multi-grupos', { ...filtrosCombos, almoxarifados: almoxarifados.join(',') }],
+    enabled: filtrosProntos,
     retry: false,
     queryFn: async () => {
-      const { data } = await api.get<{ items: EstoqueGrupo[] }>('/estoque-consulta-multi/grupos');
+      const { data } = await api.get<{ items: EstoqueGrupo[] }>('/estoque-consulta-multi/grupos', {
+        params: { relacionados: '1', ...filtrosCombos, almoxarifados: almoxarifados.join(',') },
+      });
       return data.items;
     },
   });
@@ -419,8 +481,9 @@ export function ConsultaEstoqueMultiEmpresaPage() {
     },
   });
 
-  const almoxarifadosQuery = useQuery({
+  const almoxarifadosPermitidosQuery = useQuery({
     queryKey: ['estoque-consulta-multi-almoxarifados'],
+    enabled: filtrosProntos,
     retry: false,
     queryFn: async () => {
       const { data } = await api.get<{ items: EstoqueAlmox[] }>('/estoque-consulta-multi/almoxarifados');
@@ -428,14 +491,29 @@ export function ConsultaEstoqueMultiEmpresaPage() {
     },
   });
 
+  const almoxarifadosRelacionadosQuery = useQuery({
+    queryKey: ['estoque-consulta-multi-almoxarifados-relacionados', { ...filtrosCombos, grupos: grupos.join(',') }],
+    enabled: filtrosProntos,
+    retry: false,
+    queryFn: async () => {
+      const { data } = await api.get<{ items: EstoqueAlmox[] }>('/estoque-consulta-multi/almoxarifados', {
+        params: { relacionados: '1', ...filtrosCombos, grupos: grupos.join(',') },
+      });
+      return data.items;
+    },
+  });
+
+  const almoxarifadosCombo = almoxarifadosRelacionadosQuery.data ?? [];
+  const almoxarifadosComboCarregando = almoxarifadosRelacionadosQuery.isLoading;
+
   useEffect(() => {
-    const permitidos = new Set((almoxarifadosQuery.data ?? []).map((item) => item.codigo));
+    const permitidos = new Set((almoxarifadosPermitidosQuery.data ?? []).map((item) => item.codigo));
     if (permitidos.size === 0) return;
     setAlmoxarifados((atuais) => {
       const filtrados = atuais.filter((codigo) => permitidos.has(codigo));
       return filtrados.length === atuais.length ? atuais : filtrados;
     });
-  }, [almoxarifadosQuery.data]);
+  }, [almoxarifadosPermitidosQuery.data]);
 
   const saldos = useQuery({
     queryKey: ['estoque-consulta-multi', visao, page, search, situacao, saldosSelecionados, grupos, subgrupos, almoxarifados],
@@ -562,6 +640,26 @@ export function ConsultaEstoqueMultiEmpresaPage() {
     gridPersistenceProps,
   } = visao === 'produtos' ? visaoProdutos : visaoAlmox;
 
+  const listaConsultaChave = [
+    visao,
+    page,
+    search,
+    situacao,
+    saldosSelecionados.join(','),
+    grupos.join(','),
+    subgrupos.join(','),
+    almoxarifados.join(','),
+  ].join('|');
+  const listaAplicadaRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!filtrosProntos || !saldos.isSuccess || saldos.isPlaceholderData) return;
+    if (listaAplicadaRef.current === listaConsultaChave) return;
+    listaAplicadaRef.current = listaConsultaChave;
+    const primeiro = saldos.data?.items[0] ?? null;
+    setProdutoSelecionado(primeiro);
+  }, [almoxarifados, filtrosProntos, grupos, listaConsultaChave, page, saldos.data, saldos.isPlaceholderData, saldos.isSuccess, saldosSelecionados, search, situacao, subgrupos, visao]);
+
   const detalhesQuery = useQuery({
     queryKey: ['estoque-consulta-multi-detalhes', produtoSelecionado?.cprodutos],
     enabled: detalhesAberto && Boolean(produtoSelecionado?.cprodutos),
@@ -590,7 +688,7 @@ export function ConsultaEstoqueMultiEmpresaPage() {
     columnChooserDialog: dialogoColunasDetalhe,
     gridPersistenceProps: persistenciaDetalhe,
   } = useGridColumnVisibility({
-    storageKey: 'estoque:consulta-multi-empresa-detalhes-v2',
+    storageKey: STORAGE_COLUNAS_DETALHES,
     columns: colunasDetalhe,
     defaultHiddenKeys: COLUNAS_DETALHE_OCULTAS_PADRAO,
   });
@@ -671,7 +769,15 @@ export function ConsultaEstoqueMultiEmpresaPage() {
   }, [persistenciaDetalhe]);
 
   useEffect(() => {
-    principalGridApiRef.current?.redrawRows();
+    const api = principalGridApiRef.current;
+    if (!api) return;
+    api.redrawRows();
+    if (!produtoSelecionado) return;
+    const rowId = visao === 'produtos'
+      ? produtoSelecionado.cprodutos
+      : `${produtoSelecionado.cprodutos}|${produtoSelecionado.amx_codigo}`;
+    const node = api.getRowNode(rowId);
+    if (node) api.ensureNodeVisible(node, 'middle');
   }, [produtoSelecionado, saldos.data, visao]);
 
   useEffect(() => {
@@ -700,7 +806,7 @@ export function ConsultaEstoqueMultiEmpresaPage() {
     setPage(1);
   };
 
-  const exportarPlanilha = async () => {
+  const exportarPlanilha = async (almoxarifadosExportacao = almoxarifados) => {
     setExportando(true);
     try {
       const { data } = await api.get<Blob>('/estoque-consulta-multi/exportar', {
@@ -710,7 +816,7 @@ export function ConsultaEstoqueMultiEmpresaPage() {
           saldos: saldosSelecionados.join(','),
           grupos: grupos.join(','),
           subgrupos: subgrupos.join(','),
-          almoxarifados: almoxarifados.join(','),
+          almoxarifados: almoxarifadosExportacao.join(','),
           visao,
           colunas: visibleKeys.join(','),
         },
@@ -722,6 +828,48 @@ export function ConsultaEstoqueMultiEmpresaPage() {
     } finally {
       setExportando(false);
     }
+  };
+
+  const iniciarExportacao = async () => {
+    if (visao !== 'produtos' || almoxarifados.length === 1) {
+      void exportarPlanilha();
+      return;
+    }
+    setCarregandoAlmoxDialogo(true);
+    try {
+      const { data } = await api.get<{ items: EstoqueAlmox[] }>('/estoque-consulta-multi/almoxarifados', {
+        params: {
+          relacionados: '1',
+          search,
+          situacao,
+          saldos: saldosSelecionados.join(','),
+          grupos: grupos.join(','),
+          subgrupos: subgrupos.join(','),
+          almoxarifados: almoxarifados.join(','),
+        },
+      });
+      const items = data.items ?? [];
+      if (items.length === 0) {
+        message.error('Não há almoxarifado disponível para exportar.');
+        return;
+      }
+      setAlmoxarifadosDialogo(items);
+      setAlmoxExportacao(items.length === 1 ? items[0].codigo : undefined);
+      setDialogoAlmoxExportacao(true);
+    } catch (error) {
+      message.error(getApiErrorMessage(error, 'Não foi possível carregar os almoxarifados.'));
+    } finally {
+      setCarregandoAlmoxDialogo(false);
+    }
+  };
+
+  const confirmarExportacaoProdutos = () => {
+    if (!almoxExportacao) {
+      message.error('Escolha o almoxarifado para exportar.');
+      return;
+    }
+    setDialogoAlmoxExportacao(false);
+    void exportarPlanilha([almoxExportacao]);
   };
 
   const cardPrincipal = (
@@ -747,9 +895,9 @@ export function ConsultaEstoqueMultiEmpresaPage() {
           <Button
             size="small"
             icon={<IconeExcel />}
-            loading={exportando}
+            loading={exportando || carregandoAlmoxDialogo}
             disabled={!filtrosProntos}
-            onClick={() => void exportarPlanilha()}
+            onClick={() => void iniciarExportacao()}
           >
             Exportar
           </Button>
@@ -829,8 +977,8 @@ export function ConsultaEstoqueMultiEmpresaPage() {
               animateRows={false}
               {...persistenciaDetalhe}
               onGridReady={onDetalhesGridReady}
-              rowData={detalhesQuery.data ?? []}
-              pinnedBottomRowData={totaisDetalhe}
+              rowData={produtoSelecionado ? (detalhesQuery.data ?? []) : []}
+              pinnedBottomRowData={produtoSelecionado ? totaisDetalhe : []}
               columnDefs={colunasDetalheVisiveis}
               getRowId={(params) => (params.data.almox_desc === 'Total' ? 'total-detalhe' : `${params.data.cprodutos}|${params.data.amx_codigo}`)}
               getRowStyle={getRowStyle}
@@ -864,7 +1012,13 @@ export function ConsultaEstoqueMultiEmpresaPage() {
           <Button
             icon={<FilterOutlined />}
             type={filtrosAbertos || filtrosAtivos > 0 ? 'primary' : 'default'}
-            onClick={() => setFiltrosAbertos((aberto) => !aberto)}
+            onClick={() => {
+              setFiltrosAbertos((aberto) => {
+                const proximo = !aberto;
+                salvarFiltrosAbertos(proximo);
+                return proximo;
+              });
+            }}
           >
             Filtros
           </Button>
@@ -957,9 +1111,9 @@ export function ConsultaEstoqueMultiEmpresaPage() {
                 showSearch
                 maxTagCount="responsive"
                 placeholder="Todos"
-                loading={almoxarifadosQuery.isLoading}
+                loading={almoxarifadosComboCarregando}
                 value={almoxarifados}
-                options={(almoxarifadosQuery.data ?? []).map((item) => ({
+                options={almoxarifadosCombo.map((item) => ({
                   value: item.codigo,
                   label: item.descricao ? `${item.codigo} ${item.descricao}` : item.codigo,
                 }))}
@@ -1019,6 +1173,29 @@ export function ConsultaEstoqueMultiEmpresaPage() {
 
       {columnChooserDialog}
       {dialogoColunasDetalhe}
+      <Modal
+        title="Escolher almoxarifado"
+        open={dialogoAlmoxExportacao}
+        onCancel={() => setDialogoAlmoxExportacao(false)}
+        onOk={confirmarExportacaoProdutos}
+        okText="Exportar"
+        cancelText="Cancelar"
+        confirmLoading={exportando}
+        destroyOnClose
+      >
+        <Select
+          showSearch
+          placeholder="Almoxarifado"
+          value={almoxExportacao}
+          options={almoxarifadosDialogo.map((item) => ({
+            value: item.codigo,
+            label: item.descricao ? `${item.codigo} ${item.descricao}` : item.codigo,
+          }))}
+          optionFilterProp="label"
+          style={{ width: '100%' }}
+          onChange={setAlmoxExportacao}
+        />
+      </Modal>
     </div>
   );
 }

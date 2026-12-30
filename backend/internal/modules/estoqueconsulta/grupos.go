@@ -126,6 +126,45 @@ func listarGrupos(ctx context.Context, db *sqlx.DB, databaseName string) ([]dto.
 	return rows, nil
 }
 
+func consultaGruposRelacionadosSQL(viewFrom, databaseName string, params ListParams) (string, []any, error) {
+	base, err := nomeBaseSQL(databaseName)
+	if err != nil {
+		return "", nil, err
+	}
+	produtosSQL, args := consultaProdutosSQL(viewFrom, params)
+	query := fmt.Sprintf(`
+		SELECT DISTINCT
+			RTRIM(p.CGRUPO) AS codigo,
+			RTRIM(ISNULL(g.DESCRICAO, '')) AS descricao
+		FROM [%s].dbo.SPRODUTO p
+		LEFT JOIN [%s].dbo.SGRUPO g
+			ON RTRIM(g.CODIGO) = RTRIM(p.CGRUPO)
+		WHERE RTRIM(p.CPRODUTOS) IN (
+			SELECT cprodutos FROM (`+produtosSQL+`) produtos_filtrados
+		)
+		  AND RTRIM(ISNULL(p.CGRUPO, '')) <> ''
+		ORDER BY codigo`, base, base)
+	return query, args, nil
+}
+
+func listarGruposRelacionados(ctx context.Context, db *sqlx.DB, viewFrom, databaseName string, params ListParams) ([]dto.EstoqueGrupo, error) {
+	if db == nil {
+		return nil, fmt.Errorf("conexão para ler grupos indisponível")
+	}
+	query, args, err := consultaGruposRelacionadosSQL(viewFrom, databaseName, params)
+	if err != nil {
+		return nil, err
+	}
+	var rows []dto.EstoqueGrupo
+	if err := db.SelectContext(ctx, &rows, query, args...); err != nil {
+		return nil, fmt.Errorf("listar grupos filtrados: %w", err)
+	}
+	if rows == nil {
+		rows = []dto.EstoqueGrupo{}
+	}
+	return rows, nil
+}
+
 func listarSubgrupos(ctx context.Context, db *sqlx.DB, databaseName string, grupos []string) ([]dto.EstoqueSubgrupo, error) {
 	base, err := nomeBaseSQL(databaseName)
 	if err != nil {
