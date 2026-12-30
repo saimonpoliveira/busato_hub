@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { DownloadOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Input, Pagination, Radio, Select, Spin, Splitter, Typography } from 'antd';
+import { FilterOutlined } from '@ant-design/icons';
+import { Alert, App, Badge, Button, Card, Input, Pagination, Radio, Select, Spin, Splitter, Typography } from 'antd';
 import type { ColDef, GridApi, GridReadyEvent, ICellRendererParams, RowClassParams, RowClickedEvent, RowStyle } from 'ag-grid-community';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client';
@@ -53,6 +53,8 @@ const PREF_SEPARADOR = 'estoque_consulta_multi_separador';
 const PREF_VISAO = 'estoque_consulta_multi_visao';
 const LARGURA_DETALHES_PADRAO = 520;
 const LARGURA_DETALHES_MINIMA = 360;
+const LARGURA_PAINEL_PRINCIPAL_MINIMA = 420;
+const LARGURA_SPLIT_MINIMA = 1100;
 
 function parseVisaoGuardada(raw: string | undefined): VisaoEstoque {
   return raw === 'produtos' ? 'produtos' : 'almoxarifados';
@@ -269,6 +271,20 @@ function baixarPlanilha(conteudo: Blob, nome: string) {
   URL.revokeObjectURL(url);
 }
 
+function IconeExcel() {
+  return (
+    <span role="img" aria-label="Excel" className="anticon">
+      <svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true">
+        <rect x="1.5" y="1.5" width="21" height="21" rx="2.5" fill="#217346" />
+        <path
+          d="M7.1 6.6h2.5l2.4 4.2 2.4-4.2h2.5L13.5 12l3.5 5.4h-2.6L12 13.1l-2.4 4.3H7l3.5-5.4-3.4-5.4z"
+          fill="#fff"
+        />
+      </svg>
+    </span>
+  );
+}
+
 function estiloLinhaInativa(params: RowClassParams<EstoqueSaldo>): RowStyle | undefined {
   if (!params.data?.inativo) return undefined;
   return { background: '#FF5255' };
@@ -286,6 +302,7 @@ export function ConsultaEstoqueMultiEmpresaPage() {
   const [subgrupos, setSubgrupos] = useState<string[]>([]);
   const [almoxarifados, setAlmoxarifados] = useState<string[]>([]);
   const [filtrosProntos, setFiltrosProntos] = useState(false);
+  const [filtrosAbertos, setFiltrosAbertos] = useState(false);
   const [exportando, setExportando] = useState(false);
   const [visao, setVisao] = useState<VisaoEstoque>('almoxarifados');
   const [produtoSelecionado, setProdutoSelecionado] = useState<EstoqueSaldo | null>(null);
@@ -293,8 +310,20 @@ export function ConsultaEstoqueMultiEmpresaPage() {
   const detalhesGridApiRef = useRef<GridApi<EstoqueSaldo> | null>(null);
   const principalGridApiRef = useRef<GridApi<EstoqueSaldo> | null>(null);
   const [larguraDetalhes, setLarguraDetalhes] = useState(LARGURA_DETALHES_PADRAO);
+  const [layoutEstreito, setLayoutEstreito] = useState(() => window.innerWidth < LARGURA_SPLIT_MINIMA + 120);
+  const areaConsultaRef = useRef<HTMLDivElement | null>(null);
   const skipSaveRef = useRef(false);
   const pageSize = 50;
+
+  useEffect(() => {
+    const area = areaConsultaRef.current;
+    if (!area) return;
+    const atualizar = () => setLayoutEstreito(area.clientWidth < LARGURA_SPLIT_MINIMA);
+    atualizar();
+    const observer = new ResizeObserver(atualizar);
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, []);
 
   const preferencesQuery = useQuery({
     queryKey: ['preferences'],
@@ -410,6 +439,8 @@ export function ConsultaEstoqueMultiEmpresaPage() {
     queryKey: ['estoque-consulta-multi', visao, page, search, situacao, saldosSelecionados, grupos, subgrupos, almoxarifados],
     enabled: filtrosProntos,
     retry: false,
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery?.queryKey[1] === visao ? previousData : undefined,
     queryFn: async () => {
       const { data } = await api.get<{ items: EstoqueSaldo[]; total: number }>('/estoque-consulta-multi', {
         params: {
@@ -645,6 +676,21 @@ export function ConsultaEstoqueMultiEmpresaPage() {
   }, [detalhesAberto, detalhesQuery.data, produtoSelecionado, visao]);
 
   const erro = saldos.error ? getApiErrorMessage(saldos.error, 'Erro ao consultar o estoque') : '';
+  const filtrosAtivos =
+    (situacao !== 'ativos' ? 1 : 0)
+    + (saldosSelecionados.length > 0 ? 1 : 0)
+    + (grupos.length > 0 ? 1 : 0)
+    + (subgrupos.length > 0 ? 1 : 0)
+    + (almoxarifados.length > 0 ? 1 : 0);
+
+  const limparFiltros = () => {
+    setSituacao('ativos');
+    setSaldosSelecionados([]);
+    setGrupos([]);
+    setSubgrupos([]);
+    setAlmoxarifados([]);
+    setPage(1);
+  };
 
   const exportarPlanilha = async () => {
     setExportando(true);
@@ -670,125 +716,275 @@ export function ConsultaEstoqueMultiEmpresaPage() {
     }
   };
 
+  const cardPrincipal = (
+    <Card
+      size="small"
+      style={{ height: '100%', minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}
+      styles={{ body: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', padding: 12 } }}
+    >
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+        <Radio.Group
+          optionType="button"
+          buttonStyle="solid"
+          value={visao}
+          options={VISAO_OPCOES}
+          onChange={(event) => {
+            const proxima = event.target.value as VisaoEstoque;
+            setVisao(proxima);
+            setPage(1);
+            salvarVisao(proxima);
+          }}
+        />
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <Button
+            size="small"
+            icon={<IconeExcel />}
+            loading={exportando}
+            disabled={!filtrosProntos}
+            onClick={() => void exportarPlanilha()}
+          >
+            Exportar
+          </Button>
+          {columnChooserButton}
+          <Button
+            size="small"
+            type={detalhesAberto ? 'primary' : 'default'}
+            onClick={() => {
+              setDetalhesAberto((aberto) => {
+                const proximo = !aberto;
+                salvarDetalhes(proximo);
+                return proximo;
+              });
+            }}
+          >
+            Detalhes
+          </Button>
+        </div>
+      </div>
+      <div className="crud-grid-fill" style={{ flex: 1, minHeight: 0 }}>
+        <Spin spinning={!filtrosProntos || saldos.isLoading}>
+          <AgGridContainer className="estoque-grid" height="100%" style={{ flex: 1, minHeight: 0 }}>
+            <AgGridThemed<EstoqueSaldo>
+              key={visao}
+              animateRows={false}
+              {...gridPersistenceProps}
+              onGridReady={onPrincipalGridReady}
+              rowData={saldos.data?.items ?? []}
+              columnDefs={visibleColumnDefs}
+              getRowId={(params) => (visao === 'produtos' ? params.data.cprodutos : `${params.data.cprodutos}|${params.data.amx_codigo}`)}
+              getRowStyle={getRowStyle}
+              getRowClass={classeLinhaPrincipal}
+              defaultColDef={{ sortable: true, filter: true, resizable: true }}
+              rowSelection={{ mode: 'singleRow', checkboxes: false, enableClickSelection: true }}
+              onRowClicked={selecionarProduto}
+            />
+          </AgGridContainer>
+        </Spin>
+      </div>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
+        <Pagination
+          current={page}
+          pageSize={pageSize}
+          total={saldos.data?.total ?? 0}
+          showSizeChanger={false}
+          onChange={setPage}
+        />
+      </div>
+    </Card>
+  );
+
+  const cardDetalhes = (
+    <Card
+      size="small"
+      title="Detalhes"
+      extra={botaoColunasDetalhe}
+      style={{ height: '100%', width: '100%', minHeight: 0, display: 'flex', flexDirection: 'column' }}
+      styles={{ body: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', padding: 12 } }}
+    >
+      <div style={{ marginBottom: 8 }}>
+        {produtoSelecionado
+          ? `${produtoSelecionado.cprodutos} ${produtoSelecionado.descricao}`
+          : 'Selecione um produto no grid.'}
+      </div>
+      {detalhesQuery.error && (
+        <Alert
+          type="warning"
+          showIcon
+          message={getApiErrorMessage(detalhesQuery.error, 'Erro ao consultar os almoxarifados do produto')}
+          style={{ marginBottom: 8 }}
+        />
+      )}
+      <div className="crud-grid-fill" style={{ flex: 1, minHeight: 0 }}>
+        <Spin spinning={detalhesQuery.isFetching}>
+          <AgGridContainer className="estoque-grid" height="100%" style={{ flex: 1, minHeight: 0 }}>
+            <AgGridThemed<EstoqueSaldo>
+              animateRows={false}
+              {...persistenciaDetalhe}
+              onGridReady={onDetalhesGridReady}
+              rowData={detalhesQuery.data ?? []}
+              pinnedBottomRowData={totaisDetalhe}
+              columnDefs={colunasDetalheVisiveis}
+              getRowId={(params) => (params.data.almox_desc === 'Total' ? 'total-detalhe' : `${params.data.cprodutos}|${params.data.amx_codigo}`)}
+              getRowStyle={getRowStyle}
+              getRowClass={destacarAlmoxarifadoDetalhe}
+              defaultColDef={{ sortable: true, filter: true, resizable: true }}
+            />
+          </AgGridContainer>
+        </Spin>
+      </div>
+    </Card>
+  );
+
   return (
     <div className="page-fill-height">
       <div>
         <Title level={2} style={{ marginBottom: 4 }}>Estoque multi-empresa</Title>
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, width: 378, maxWidth: '100%' }}>
           Busca
           <Input.Search
             allowClear
             placeholder="Buscar por código ou descrição"
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
-            style={{ width: 378, maxWidth: '100%' }}
+            style={{ width: '100%' }}
           />
         </label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          Situação
-          <Select<SituacaoEstoque>
-            value={situacao}
-            options={SITUACAO_OPCOES}
-            style={{ width: 101 }}
-            onChange={(value) => {
-              setSituacao(value);
-              setPage(1);
-            }}
-          />
-        </label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          Saldos
-          <Select
-            mode="multiple"
-            allowClear
-            maxTagCount="responsive"
-            placeholder="Todos"
-            value={saldosSelecionados}
-            options={SALDO_OPCOES}
-            style={{ width: 220 }}
-            onChange={(values: SaldoEstoque[]) => {
-              setSaldosSelecionados((atuais) => saldosSemConflito(atuais, values));
-              setPage(1);
-            }}
-          />
-        </label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          Grupo
-          <Select
-            mode="multiple"
-            allowClear
-            showSearch
-            maxTagCount="responsive"
-            placeholder="Todos"
-            loading={gruposQuery.isLoading}
-            value={grupos}
-            options={(gruposQuery.data ?? []).map((item) => ({
-              value: item.codigo,
-              label: item.descricao ? `${item.codigo} ${item.descricao}` : item.codigo,
-            }))}
-            optionFilterProp="label"
-            style={{ minWidth: 240 }}
-            onChange={(values) => {
-              setGrupos(values);
-              setSubgrupos((atuais) => atuais.filter((codigo) =>
-                (subgruposQuery.data ?? []).some((item) => item.codigo === codigo && (values.length === 0 || values.includes(item.grupo))),
-              ));
-              setPage(1);
-            }}
-          />
-        </label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          Sub-Grupo
-          <Select
-            mode="multiple"
-            allowClear
-            showSearch
-            maxTagCount="responsive"
-            placeholder="Todos"
-            loading={subgruposQuery.isLoading}
-            value={subgrupos}
-            options={(subgruposQuery.data ?? []).map((item) => ({
-              value: item.codigo,
-              label: item.descricao ? `${item.codigo} ${item.descricao}` : item.codigo,
-            }))}
-            optionFilterProp="label"
-            style={{ minWidth: 240 }}
-            onChange={(values) => {
-              setSubgrupos(values);
-              setPage(1);
-            }}
-          />
-        </label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          Almoxarifado
-          <Select
-            mode="multiple"
-            allowClear
-            showSearch
-            maxTagCount="responsive"
-            placeholder="Todos"
-            loading={almoxarifadosQuery.isLoading}
-            value={almoxarifados}
-            options={(almoxarifadosQuery.data ?? []).map((item) => ({
-              value: item.codigo,
-              label: item.descricao ? `${item.codigo} ${item.descricao}` : item.codigo,
-            }))}
-            optionFilterProp="label"
-            style={{ minWidth: 240 }}
-            onChange={(values) => {
-              setAlmoxarifados(values);
-              setPage(1);
-            }}
-          />
-        </label>
+        <Badge count={filtrosAtivos} size="small" offset={[-4, 4]}>
+          <Button
+            icon={<FilterOutlined />}
+            type={filtrosAbertos || filtrosAtivos > 0 ? 'primary' : 'default'}
+            onClick={() => setFiltrosAbertos((aberto) => !aberto)}
+          >
+            Filtros
+          </Button>
+        </Badge>
       </div>
+
+      {filtrosAbertos && (
+        <Card size="small" style={{ marginTop: 8 }} styles={{ body: { padding: 12 } }}>
+          <div style={{ display: 'flex', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              Situação
+              <Select<SituacaoEstoque>
+                value={situacao}
+                options={SITUACAO_OPCOES}
+                style={{ width: 101 }}
+                onChange={(value) => {
+                  setSituacao(value);
+                  setPage(1);
+                }}
+              />
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: '1 1 160px', maxWidth: 220, minWidth: 0 }}>
+              Saldos
+              <Select
+                mode="multiple"
+                allowClear
+                maxTagCount="responsive"
+                placeholder="Todos"
+                value={saldosSelecionados}
+                options={SALDO_OPCOES}
+                style={{ width: '100%' }}
+                onChange={(values: SaldoEstoque[]) => {
+                  setSaldosSelecionados((atuais) => saldosSemConflito(atuais, values));
+                  setPage(1);
+                }}
+              />
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: '1 1 180px', maxWidth: 280, minWidth: 0 }}>
+              Grupo
+              <Select
+                mode="multiple"
+                allowClear
+                showSearch
+                maxTagCount="responsive"
+                placeholder="Todos"
+                loading={gruposQuery.isLoading}
+                value={grupos}
+                options={(gruposQuery.data ?? []).map((item) => ({
+                  value: item.codigo,
+                  label: item.descricao ? `${item.codigo} ${item.descricao}` : item.codigo,
+                }))}
+                optionFilterProp="label"
+                style={{ width: '100%' }}
+                onChange={(values) => {
+                  setGrupos(values);
+                  setSubgrupos((atuais) => atuais.filter((codigo) =>
+                    (subgruposQuery.data ?? []).some((item) => item.codigo === codigo && (values.length === 0 || values.includes(item.grupo))),
+                  ));
+                  setPage(1);
+                }}
+              />
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: '1 1 180px', maxWidth: 280, minWidth: 0 }}>
+              Sub-Grupo
+              <Select
+                mode="multiple"
+                allowClear
+                showSearch
+                maxTagCount="responsive"
+                placeholder="Todos"
+                loading={subgruposQuery.isLoading}
+                value={subgrupos}
+                options={(subgruposQuery.data ?? []).map((item) => ({
+                  value: item.codigo,
+                  label: item.descricao ? `${item.codigo} ${item.descricao}` : item.codigo,
+                }))}
+                optionFilterProp="label"
+                style={{ width: '100%' }}
+                onChange={(values) => {
+                  setSubgrupos(values);
+                  setPage(1);
+                }}
+              />
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: '1 1 180px', maxWidth: 280, minWidth: 0 }}>
+              Almoxarifado
+              <Select
+                mode="multiple"
+                allowClear
+                showSearch
+                maxTagCount="responsive"
+                placeholder="Todos"
+                loading={almoxarifadosQuery.isLoading}
+                value={almoxarifados}
+                options={(almoxarifadosQuery.data ?? []).map((item) => ({
+                  value: item.codigo,
+                  label: item.descricao ? `${item.codigo} ${item.descricao}` : item.codigo,
+                }))}
+                optionFilterProp="label"
+                style={{ width: '100%' }}
+                onChange={(values) => {
+                  setAlmoxarifados(values);
+                  setPage(1);
+                }}
+              />
+            </label>
+            {filtrosAtivos > 0 && (
+              <Button onClick={limparFiltros}>Limpar filtros</Button>
+            )}
+          </div>
+        </Card>
+      )}
 
       {erro && <Alert type="warning" showIcon message={erro} />}
 
-      <div style={{ flex: 1, minHeight: 0, marginTop: 8 }}>
+      <div ref={areaConsultaRef} style={{ flex: 1, minHeight: 0, marginTop: 8 }}>
+        {layoutEstreito ? (
+          <div className="estoque-consulta-empilhada">
+            <div className="estoque-consulta-empilhada-principal">
+              {cardPrincipal}
+            </div>
+            {detalhesAberto && (
+              <div className="estoque-consulta-empilhada-detalhes">
+                {cardDetalhes}
+              </div>
+            )}
+          </div>
+        ) : (
         <Splitter
           style={{ height: '100%' }}
           onResize={(sizes) => {
@@ -801,124 +997,16 @@ export function ConsultaEstoqueMultiEmpresaPage() {
             if (filtrosProntos) salvarSeparador(largura);
           }}
         >
-        <Splitter.Panel min={420}>
-        <Card
-          size="small"
-          style={{ height: '100%', minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}
-          styles={{ body: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', padding: 12 } }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
-            <Radio.Group
-              optionType="button"
-              buttonStyle="solid"
-              value={visao}
-              options={VISAO_OPCOES}
-              onChange={(event) => {
-                const proxima = event.target.value as VisaoEstoque;
-                setVisao(proxima);
-                setPage(1);
-                salvarVisao(proxima);
-              }}
-            />
-            <div style={{ display: 'flex', gap: 8 }}>
-              <Button
-                size="small"
-                icon={<DownloadOutlined />}
-                loading={exportando}
-                disabled={!filtrosProntos}
-                onClick={() => void exportarPlanilha()}
-              >
-                Exportar planilha
-              </Button>
-              {columnChooserButton}
-              <Button
-                size="small"
-                type={detalhesAberto ? 'primary' : 'default'}
-                onClick={() => {
-                  setDetalhesAberto((aberto) => {
-                    const proximo = !aberto;
-                    salvarDetalhes(proximo);
-                    return proximo;
-                  });
-                }}
-              >
-                Detalhes
-              </Button>
-            </div>
-          </div>
-          <div className="crud-grid-fill" style={{ flex: 1, minHeight: 0 }}>
-            <Spin spinning={!filtrosProntos || saldos.isFetching}>
-              <AgGridContainer className="estoque-grid" height="100%" style={{ flex: 1, minHeight: 0 }}>
-                <AgGridThemed<EstoqueSaldo>
-                  key={visao}
-                  {...gridPersistenceProps}
-                  onGridReady={onPrincipalGridReady}
-                  rowData={saldos.data?.items ?? []}
-                  columnDefs={visibleColumnDefs}
-                  getRowId={(params) => (visao === 'produtos' ? params.data.cprodutos : `${params.data.cprodutos}|${params.data.amx_codigo}`)}
-                  getRowStyle={getRowStyle}
-                  getRowClass={classeLinhaPrincipal}
-                  defaultColDef={{ sortable: true, filter: true, resizable: true }}
-                  rowSelection={{ mode: 'singleRow', checkboxes: false, enableClickSelection: true }}
-                  onRowClicked={selecionarProduto}
-                />
-              </AgGridContainer>
-            </Spin>
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
-            <Pagination
-              current={page}
-              pageSize={pageSize}
-              total={saldos.data?.total ?? 0}
-              showSizeChanger={false}
-              onChange={setPage}
-            />
-          </div>
-        </Card>
+        <Splitter.Panel min={LARGURA_PAINEL_PRINCIPAL_MINIMA}>
+        {cardPrincipal}
         </Splitter.Panel>
         {detalhesAberto && (
         <Splitter.Panel size={larguraDetalhes} min={LARGURA_DETALHES_MINIMA}>
-          <Card
-            size="small"
-            title="Detalhes"
-            extra={botaoColunasDetalhe}
-            style={{ height: '100%', width: '100%', minHeight: 0, display: 'flex', flexDirection: 'column' }}
-            styles={{ body: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', padding: 12 } }}
-          >
-            <div style={{ marginBottom: 8 }}>
-              {produtoSelecionado
-                ? `${produtoSelecionado.cprodutos} ${produtoSelecionado.descricao}`
-                : 'Selecione um produto no grid.'}
-            </div>
-            {detalhesQuery.error && (
-              <Alert
-                type="warning"
-                showIcon
-                message={getApiErrorMessage(detalhesQuery.error, 'Erro ao consultar os almoxarifados do produto')}
-                style={{ marginBottom: 8 }}
-              />
-            )}
-            <div className="crud-grid-fill" style={{ flex: 1, minHeight: 0 }}>
-              <Spin spinning={detalhesQuery.isFetching}>
-                <AgGridContainer className="estoque-grid" height="100%" style={{ flex: 1, minHeight: 0 }}>
-                  <AgGridThemed<EstoqueSaldo>
-                    {...persistenciaDetalhe}
-                    onGridReady={onDetalhesGridReady}
-                    rowData={detalhesQuery.data ?? []}
-                    pinnedBottomRowData={totaisDetalhe}
-                    columnDefs={colunasDetalheVisiveis}
-                    getRowId={(params) => (params.data.almox_desc === 'Total' ? 'total-detalhe' : `${params.data.cprodutos}|${params.data.amx_codigo}`)}
-                    getRowStyle={getRowStyle}
-                    getRowClass={destacarAlmoxarifadoDetalhe}
-                    defaultColDef={{ sortable: true, filter: true, resizable: true }}
-                  />
-                </AgGridContainer>
-              </Spin>
-            </div>
-          </Card>
+          {cardDetalhes}
         </Splitter.Panel>
         )}
         </Splitter>
+        )}
       </div>
 
       {columnChooserDialog}

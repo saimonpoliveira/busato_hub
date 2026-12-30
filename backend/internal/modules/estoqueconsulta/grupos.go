@@ -79,6 +79,10 @@ func completarGrupos(ctx context.Context, db *sqlx.DB, databaseName string, item
 		if !ok {
 			continue
 		}
+		items[i].GrupoCodigo = strings.TrimSpace(row.GrupoCod)
+		items[i].GrupoDescricao = strings.TrimSpace(row.Grupo)
+		items[i].SubgrupoCodigo = strings.TrimSpace(row.SubCod)
+		items[i].SubgrupoDescricao = strings.TrimSpace(row.Subgrupo)
 		items[i].Grupo = rotuloGrupo(row.GrupoCod, row.Grupo)
 		items[i].Subgrupo = rotuloGrupo(row.SubCod, row.Subgrupo)
 	}

@@ -63,6 +63,22 @@ html[data-theme='dark'] .ant-input-affix-wrapper input:-webkit-autofill:focus {
   min-height: 0;
 }
 
+.estoque-consulta-empilhada {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+}
+
+.estoque-consulta-empilhada-principal,
+.estoque-consulta-empilhada-detalhes {
+  flex: 1 0 320px;
+  min-height: 320px;
+  min-width: 0;
+}
+
 .ant-layout-content :is(h1, h2, h3, h4, h5).ant-typography {
   margin-top: 6px;
 }
@@ -178,14 +194,14 @@ html[data-theme='dark'] .estoque-grid .ag-row-selected .ag-cell {
   flex: 0 0 5.7375em;
   min-width: 5.7375em;
   font-variant-numeric: tabular-nums;
-  text-align: right;
+  text-align: left;
 }
 
 .estoque-almoxarifado-codigo {
   flex: 0 0 2.25em;
   min-width: 2.25em;
   font-variant-numeric: tabular-nums;
-  text-align: right;
+  text-align: left;
 }
 
 .estoque-produto-descricao,

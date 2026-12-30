@@ -38,12 +38,19 @@ func TestVisaoConsultaPadraoMantemAlmoxarifados(t *testing.T) {
 
 func TestColunasExportacaoProdutosOmiteAlmoxarifado(t *testing.T) {
 	colunas := colunasExportacaoVisao("", "produtos")
+	temSaldo := false
 	for _, coluna := range colunas {
-		if coluna.chave == "almoxarifado" || coluna.chave == "amx_codigo" || coluna.chave == "almox_desc" || strings.HasPrefix(coluna.chave, "saldo_") || strings.HasPrefix(coluna.chave, "valor_") {
+		if coluna.chave == "almoxarifado" || coluna.chave == "amx_codigo" || coluna.chave == "almox_desc" {
 			t.Fatalf("exportação de produtos não deve incluir %s", coluna.chave)
 		}
+		if coluna.chave == "saldo_total" {
+			temSaldo = true
+		}
 	}
-	if len(colunas) == 0 || colunas[0].chave != "cprodutos" {
-		t.Fatalf("exportação de produtos deveria começar pelo produto: %+v", colunas)
+	if len(colunas) < 3 || colunas[0].chave != "cprodutos" || colunas[1].chave != "descricao" || colunas[2].chave != "unidade" {
+		t.Fatalf("exportação de produtos deveria começar por código, descrição e Un.: %+v", colunas)
+	}
+	if !temSaldo {
+		t.Fatalf("exportação de produtos deveria incluir os saldos: %+v", colunas)
 	}
 }

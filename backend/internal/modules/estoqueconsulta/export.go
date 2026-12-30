@@ -2,6 +2,7 @@ package estoqueconsulta
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/busato/hub/backend/internal/dto"
@@ -15,13 +16,16 @@ type colunaPlanilha struct {
 }
 
 var colunasPlanilha = []colunaPlanilha{
-	{chave: "cprodutos", titulo: "Produto", valor: func(item dto.EstoqueSaldo) any { return item.CProdutos }},
+	{chave: "cprodutos", titulo: "Código", valor: func(item dto.EstoqueSaldo) any { return item.CProdutos }},
 	{chave: "descricao", titulo: "Descrição", valor: func(item dto.EstoqueSaldo) any { return item.Descricao }},
-	{chave: "produto_completo", titulo: "Produto", valor: func(item dto.EstoqueSaldo) any { return rotuloProduto(item) }},
-	{chave: "grupo", titulo: "Grupo", valor: func(item dto.EstoqueSaldo) any { return item.Grupo }},
-	{chave: "subgrupo", titulo: "Sub-Grupo", valor: func(item dto.EstoqueSaldo) any { return item.Subgrupo }},
 	{chave: "unidade", titulo: "Un.", valor: func(item dto.EstoqueSaldo) any { return item.Unidade }},
-	{chave: "almoxarifado", titulo: "Almoxarifado", valor: func(item dto.EstoqueSaldo) any { return rotuloAlmoxarifado(item) }},
+	{chave: "situacao", titulo: "Situação", valor: func(item dto.EstoqueSaldo) any { return situacaoPlanilha(item) }},
+	{chave: "grupo_codigo", titulo: "Código do grupo", valor: func(item dto.EstoqueSaldo) any { return item.GrupoCodigo }},
+	{chave: "grupo_descricao", titulo: "Descrição do grupo", valor: func(item dto.EstoqueSaldo) any { return item.GrupoDescricao }},
+	{chave: "subgrupo_codigo", titulo: "Código do subgrupo", valor: func(item dto.EstoqueSaldo) any { return item.SubgrupoCodigo }},
+	{chave: "subgrupo_descricao", titulo: "Descrição do subgrupo", valor: func(item dto.EstoqueSaldo) any { return item.SubgrupoDescricao }},
+	{chave: "amx_codigo", titulo: "Código do almoxarifado", valor: func(item dto.EstoqueSaldo) any { return item.AmxCodigo }},
+	{chave: "almox_desc", titulo: "Descrição do almoxarifado", valor: func(item dto.EstoqueSaldo) any { return item.AlmoxDesc }},
 	{chave: "saldo_psga", titulo: "Saldo PF", valor: func(item dto.EstoqueSaldo) any { return numeroPlanilha(item.SaldoPSGA) }},
 	{chave: "saldo_fho", titulo: "Saldo FHO", valor: func(item dto.EstoqueSaldo) any { return numeroPlanilha(item.SaldoFHO) }},
 	{chave: "saldo_total", titulo: "Saldo total", valor: func(item dto.EstoqueSaldo) any { return numeroPlanilha(item.SaldoTotal) }},
@@ -30,14 +34,31 @@ var colunasPlanilha = []colunaPlanilha{
 	{chave: "valor_total", titulo: "Valor total", valor: func(item dto.EstoqueSaldo) any { return numeroPlanilha(item.ValorTotal) }},
 }
 
+var colunasExportacaoSempre = []string{
+	"cprodutos",
+	"descricao",
+	"unidade",
+	"situacao",
+	"grupo_codigo",
+	"grupo_descricao",
+	"subgrupo_codigo",
+	"subgrupo_descricao",
+	"amx_codigo",
+	"almox_desc",
+	"saldo_psga",
+	"saldo_fho",
+	"saldo_total",
+}
+
 func colunasExportacaoVisao(pedido, visao string) []colunaPlanilha {
-	colunas := colunasExportacao(pedido)
+	colunas := garantirColunas(colunasExportacao(pedido), colunasExportacaoSempre)
+	colunas = ordenarColunasExportacao(colunas)
 	if visao != "produtos" {
 		return colunas
 	}
 	filtradas := make([]colunaPlanilha, 0, len(colunas))
 	for _, coluna := range colunas {
-		if coluna.chave == "almoxarifado" || coluna.chave == "amx_codigo" || coluna.chave == "almox_desc" || strings.HasPrefix(coluna.chave, "saldo_") || strings.HasPrefix(coluna.chave, "valor_") {
+		if coluna.chave == "almoxarifado" || coluna.chave == "amx_codigo" || coluna.chave == "almox_desc" {
 			continue
 		}
 		filtradas = append(filtradas, coluna)
@@ -46,6 +67,63 @@ func colunasExportacaoVisao(pedido, visao string) []colunaPlanilha {
 		return colunasExportacaoVisao("", "produtos")
 	}
 	return filtradas
+}
+
+func expandirChaveExportacao(chave string) []string {
+	switch chave {
+	case "produto_completo":
+		return []string{"cprodutos", "descricao"}
+	case "grupo":
+		return []string{"grupo_codigo", "grupo_descricao"}
+	case "subgrupo":
+		return []string{"subgrupo_codigo", "subgrupo_descricao"}
+	case "almoxarifado":
+		return []string{"amx_codigo", "almox_desc"}
+	default:
+		return []string{chave}
+	}
+}
+
+func garantirColunas(colunas []colunaPlanilha, chaves []string) []colunaPlanilha {
+	porChave := make(map[string]colunaPlanilha, len(colunasPlanilha))
+	for _, coluna := range colunasPlanilha {
+		porChave[coluna.chave] = coluna
+	}
+	vistas := make(map[string]struct{}, len(colunas))
+	for _, coluna := range colunas {
+		vistas[coluna.chave] = struct{}{}
+	}
+	for _, chave := range chaves {
+		if _, ok := vistas[chave]; ok {
+			continue
+		}
+		coluna, ok := porChave[chave]
+		if !ok {
+			continue
+		}
+		colunas = append(colunas, coluna)
+		vistas[chave] = struct{}{}
+	}
+	return colunas
+}
+
+func situacaoPlanilha(item dto.EstoqueSaldo) string {
+	if item.Inativo {
+		return "Inativo"
+	}
+	return "Ativo"
+}
+
+func ordenarColunasExportacao(colunas []colunaPlanilha) []colunaPlanilha {
+	posicao := make(map[string]int, len(colunasPlanilha))
+	for i, coluna := range colunasPlanilha {
+		posicao[coluna.chave] = i
+	}
+	ordenadas := append([]colunaPlanilha(nil), colunas...)
+	sort.SliceStable(ordenadas, func(i, j int) bool {
+		return posicao[ordenadas[i].chave] < posicao[ordenadas[j].chave]
+	})
+	return ordenadas
 }
 
 func colunasExportacao(pedido string) []colunaPlanilha {
@@ -60,45 +138,22 @@ func colunasExportacao(pedido string) []colunaPlanilha {
 	vistas := make(map[string]struct{})
 	colunas := make([]colunaPlanilha, 0, len(colunasPlanilha))
 	for _, parte := range strings.Split(pedido, ",") {
-		chave := strings.ToLower(strings.TrimSpace(parte))
-		coluna, ok := porChave[chave]
-		if !ok {
-			continue
+		for _, chave := range expandirChaveExportacao(strings.ToLower(strings.TrimSpace(parte))) {
+			coluna, ok := porChave[chave]
+			if !ok {
+				continue
+			}
+			if _, repetida := vistas[chave]; repetida {
+				continue
+			}
+			vistas[chave] = struct{}{}
+			colunas = append(colunas, coluna)
 		}
-		if _, repetida := vistas[chave]; repetida {
-			continue
-		}
-		vistas[chave] = struct{}{}
-		colunas = append(colunas, coluna)
 	}
 	if len(colunas) == 0 {
 		return append([]colunaPlanilha(nil), colunasPlanilha...)
 	}
 	return colunas
-}
-
-func rotuloProduto(item dto.EstoqueSaldo) string {
-	codigo := strings.TrimSpace(item.CProdutos)
-	descricao := strings.TrimSpace(item.Descricao)
-	if codigo != "" && descricao != "" {
-		return codigo + " " + descricao
-	}
-	if codigo != "" {
-		return codigo
-	}
-	return descricao
-}
-
-func rotuloAlmoxarifado(item dto.EstoqueSaldo) string {
-	codigo := strings.TrimSpace(item.AmxCodigo)
-	descricao := strings.TrimSpace(item.AlmoxDesc)
-	if codigo != "" && descricao != "" {
-		return codigo + " " + descricao
-	}
-	if codigo != "" {
-		return codigo
-	}
-	return descricao
 }
 
 func numeroPlanilha(valor *float64) any {
