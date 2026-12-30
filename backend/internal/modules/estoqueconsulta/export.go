@@ -26,6 +26,8 @@ var colunasPlanilha = []colunaPlanilha{
 	{chave: "subgrupo_descricao", titulo: "Descrição do subgrupo", valor: func(item dto.EstoqueSaldo) any { return item.SubgrupoDescricao }},
 	{chave: "amx_codigo", titulo: "Código do almoxarifado", valor: func(item dto.EstoqueSaldo) any { return item.AmxCodigo }},
 	{chave: "almox_desc", titulo: "Descrição do almoxarifado", valor: func(item dto.EstoqueSaldo) any { return item.AlmoxDesc }},
+	{chave: "sessao", titulo: "Sessão", valor: func(item dto.EstoqueSaldo) any { return item.Sessao }},
+	{chave: "prateleira", titulo: "Prateleira", valor: func(item dto.EstoqueSaldo) any { return item.Prateleira }},
 	{chave: "saldo_psga", titulo: "Saldo PF", valor: func(item dto.EstoqueSaldo) any { return numeroPlanilha(item.SaldoPSGA) }},
 	{chave: "saldo_fho", titulo: "Saldo FHO", valor: func(item dto.EstoqueSaldo) any { return numeroPlanilha(item.SaldoFHO) }},
 	{chave: "saldo_total", titulo: "Saldo total", valor: func(item dto.EstoqueSaldo) any { return numeroPlanilha(item.SaldoTotal) }},
@@ -58,7 +60,7 @@ func colunasExportacaoVisao(pedido, visao string) []colunaPlanilha {
 	}
 	filtradas := make([]colunaPlanilha, 0, len(colunas))
 	for _, coluna := range colunas {
-		if coluna.chave == "almoxarifado" || coluna.chave == "amx_codigo" || coluna.chave == "almox_desc" {
+		if coluna.chave == "almoxarifado" || coluna.chave == "amx_codigo" || coluna.chave == "almox_desc" || coluna.chave == "sessao" || coluna.chave == "prateleira" {
 			continue
 		}
 		filtradas = append(filtradas, coluna)

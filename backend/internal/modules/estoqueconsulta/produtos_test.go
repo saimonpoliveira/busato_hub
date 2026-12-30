@@ -18,6 +18,16 @@ func TestConsultaProdutosAgrupaSaldosEValores(t *testing.T) {
 	}
 }
 
+func TestConsultaSaldosIncluiSessaoEPrateleira(t *testing.T) {
+	sql, _ := consultaSaldosSQL("[PSGA_BI].dbo.VW_SALDO_PRODUTO_ALMOX_UNIFICADO", "", nil, ListParams{Situacao: "todos"})
+	if !strings.Contains(sql, "AS sessao") || !strings.Contains(sql, "AS prateleira") {
+		t.Fatalf("consulta por almoxarifado deveria devolver sessão e prateleira: %s", sql)
+	}
+	if !strings.Contains(sql, "[PSGA_BI].dbo.FAT_SALDO_ATUAL") {
+		t.Fatalf("sessão e prateleira deveriam vir de FAT_SALDO_ATUAL: %s", sql)
+	}
+}
+
 func TestConsultaProdutosFiltraSaldoDepoisDeSomar(t *testing.T) {
 	sql, _ := consultaProdutosSQL("dbo.VW_SALDO_PRODUTO_ALMOX_UNIFICADO", ListParams{
 		Situacao: "todos",
@@ -40,7 +50,7 @@ func TestColunasExportacaoProdutosOmiteAlmoxarifado(t *testing.T) {
 	colunas := colunasExportacaoVisao("", "produtos")
 	temSaldo := false
 	for _, coluna := range colunas {
-		if coluna.chave == "almoxarifado" || coluna.chave == "amx_codigo" || coluna.chave == "almox_desc" {
+		if coluna.chave == "almoxarifado" || coluna.chave == "amx_codigo" || coluna.chave == "almox_desc" || coluna.chave == "sessao" || coluna.chave == "prateleira" {
 			t.Fatalf("exportação de produtos não deve incluir %s", coluna.chave)
 		}
 		if coluna.chave == "saldo_total" {

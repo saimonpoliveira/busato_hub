@@ -68,6 +68,8 @@ func consultaProdutosSQL(viewFrom string, params ListParams) (string, []any) {
 			descricao,
 			unidade,
 			inativo,
+			CAST('' AS varchar(10)) AS sessao,
+			CAST('' AS varchar(10)) AS prateleira,
 			saldo_psga,
 			saldo_fho,
 			saldo_total,

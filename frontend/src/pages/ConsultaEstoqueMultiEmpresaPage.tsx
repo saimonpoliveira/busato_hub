@@ -173,6 +173,8 @@ interface EstoqueSaldo {
   inativo: boolean;
   amx_codigo: string;
   almox_desc: string;
+  sessao: string;
+  prateleira: string;
   saldo_psga: number | null;
   saldo_fho: number | null;
   saldo_total: number | null;
@@ -522,6 +524,8 @@ export function ConsultaEstoqueMultiEmpresaPage() {
       { field: 'subgrupo', headerName: 'Sub-Grupo', width: gridColumnWidth(1.6, 200), minWidth: 150 },
       { field: 'unidade', headerName: 'Un.', width: gridColumnWidth(0.5, 70), minWidth: 60 },
       COLUNA_ALMOXARIFADO,
+      { field: 'sessao', headerName: 'Sessão', width: gridColumnWidth(0.8, 110), minWidth: 90 },
+      { field: 'prateleira', headerName: 'Prateleira', width: gridColumnWidth(0.8, 120), minWidth: 100 },
       ...colunasNumericas,
     ],
     [colunasNumericas],
@@ -573,6 +577,8 @@ export function ConsultaEstoqueMultiEmpresaPage() {
   const colunasDetalhe = useMemo<ColDef<EstoqueSaldo>[]>(
     () => [
       { ...COLUNA_ALMOXARIFADO, flex: 1 },
+      { field: 'sessao', headerName: 'Sessão', width: gridColumnWidth(0.8, 110), minWidth: 90 },
+      { field: 'prateleira', headerName: 'Prateleira', width: gridColumnWidth(0.8, 120), minWidth: 100 },
       ...colunasNumericas,
     ],
     [colunasNumericas],
@@ -603,6 +609,8 @@ export function ConsultaEstoqueMultiEmpresaPage() {
       inativo: false,
       amx_codigo: '',
       almox_desc: 'Total',
+      sessao: '',
+      prateleira: '',
       saldo_psga: soma('saldo_psga'),
       saldo_fho: soma('saldo_fho'),
       saldo_total: soma('saldo_total'),

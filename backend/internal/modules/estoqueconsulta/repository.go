@@ -37,6 +37,8 @@ type saldoRow struct {
 	Inativo    sql.NullInt64   `db:"inativo"`
 	AmxCodigo  string          `db:"amx_codigo"`
 	AlmoxDesc  string          `db:"almox_desc"`
+	Sessao     string          `db:"sessao"`
+	Prateleira string          `db:"prateleira"`
 	SaldoPSGA  sql.NullFloat64 `db:"saldo_psga"`
 	SaldoFHO   sql.NullFloat64 `db:"saldo_fho"`
 	SaldoTotal sql.NullFloat64 `db:"saldo_total"`
@@ -47,12 +49,14 @@ type saldoRow struct {
 
 func (row saldoRow) toDTO() dto.EstoqueSaldo {
 	item := dto.EstoqueSaldo{
-		CProdutos: strings.TrimSpace(row.CProdutos),
-		Descricao: strings.TrimSpace(row.Descricao),
-		Unidade:   strings.TrimSpace(row.Unidade),
-		Inativo:   row.Inativo.Valid && row.Inativo.Int64 != 0,
-		AmxCodigo: strings.TrimSpace(row.AmxCodigo),
-		AlmoxDesc: strings.TrimSpace(row.AlmoxDesc),
+		CProdutos:  strings.TrimSpace(row.CProdutos),
+		Descricao:  strings.TrimSpace(row.Descricao),
+		Unidade:    strings.TrimSpace(row.Unidade),
+		Inativo:    row.Inativo.Valid && row.Inativo.Int64 != 0,
+		AmxCodigo:  strings.TrimSpace(row.AmxCodigo),
+		AlmoxDesc:  strings.TrimSpace(row.AlmoxDesc),
+		Sessao:     strings.TrimSpace(row.Sessao),
+		Prateleira: strings.TrimSpace(row.Prateleira),
 	}
 	if row.SaldoPSGA.Valid {
 		v := row.SaldoPSGA.Float64
@@ -126,22 +130,49 @@ func listarTodos(ctx context.Context, db *sqlx.DB, viewFrom string, params ListP
 	return lerSaldos(ctx, db, query, args)
 }
 
+func tabelaBI(viewFrom, table string) string {
+	viewFrom = strings.TrimSpace(viewFrom)
+	if i := strings.LastIndex(strings.ToLower(viewFrom), ".dbo."); i >= 0 {
+		return viewFrom[:i+5] + table
+	}
+	return "dbo." + table
+}
+
 func consultaSaldosSQL(viewFrom, where string, args []any, params ListParams) (string, []any) {
 	query := fmt.Sprintf(`
 		SELECT
-			RTRIM(ISNULL(CPRODUTOS, '')) AS cprodutos,
-			RTRIM(ISNULL(DESCRICAO, '')) AS descricao,
-			RTRIM(ISNULL(UNIDADE, '')) AS unidade,
-			INATIVO AS inativo,
-			RTRIM(ISNULL(AMX_CODIGO, '')) AS amx_codigo,
-			RTRIM(ISNULL(ALMOX_DESC, '')) AS almox_desc,
-			CAST(SALDO_PSGA AS float) AS saldo_psga,
-			CAST(SALDO_FHO AS float) AS saldo_fho,
-			CAST(SALDO_TOTAL AS float) AS saldo_total,
-			CAST(VALOR_PSGA AS float) AS valor_psga,
-			CAST(VALOR_FHO AS float) AS valor_fho,
-			CAST(VALOR_TOTAL AS float) AS valor_total
-		FROM %s v`, viewFrom) + where
+			RTRIM(ISNULL(v.CPRODUTOS, '')) AS cprodutos,
+			RTRIM(ISNULL(v.DESCRICAO, '')) AS descricao,
+			RTRIM(ISNULL(v.UNIDADE, '')) AS unidade,
+			v.INATIVO AS inativo,
+			RTRIM(ISNULL(v.AMX_CODIGO, '')) AS amx_codigo,
+			RTRIM(ISNULL(v.ALMOX_DESC, '')) AS almox_desc,
+			RTRIM(ISNULL(loc.sessao, '')) AS sessao,
+			RTRIM(ISNULL(loc.prateleira, '')) AS prateleira,
+			CAST(v.SALDO_PSGA AS float) AS saldo_psga,
+			CAST(v.SALDO_FHO AS float) AS saldo_fho,
+			CAST(v.SALDO_TOTAL AS float) AS saldo_total,
+			CAST(v.VALOR_PSGA AS float) AS valor_psga,
+			CAST(v.VALOR_FHO AS float) AS valor_fho,
+			CAST(v.VALOR_TOTAL AS float) AS valor_total
+		FROM %s v
+		LEFT JOIN (
+			SELECT
+				RTRIM(p.CPRODUTOS) AS loc_cprodutos,
+				RTRIM(a.AMX_CODIGO) AS loc_amx_codigo,
+				MAX(RTRIM(ISNULL(f.SESSAO, ''))) AS sessao,
+				MAX(RTRIM(ISNULL(f.PRATELEIRA, ''))) AS prateleira
+			FROM %s f
+			INNER JOIN %s p ON p.SK_PRODUTO = f.SK_PRODUTO
+			INNER JOIN %s a ON a.SK_ALMOX = f.SK_ALMOX
+			GROUP BY RTRIM(p.CPRODUTOS), RTRIM(a.AMX_CODIGO)
+		) loc ON loc.loc_cprodutos = RTRIM(ISNULL(v.CPRODUTOS, ''))
+			AND loc.loc_amx_codigo = RTRIM(ISNULL(v.AMX_CODIGO, ''))`,
+		viewFrom,
+		tabelaBI(viewFrom, "FAT_SALDO_ATUAL"),
+		tabelaBI(viewFrom, "DIM_PRODUTO"),
+		tabelaBI(viewFrom, "DIM_ALMOXARIFADO"),
+	) + where
 	ordem, ordemArgs := ordemConsulta(params)
 	query += `
 		ORDER BY ` + ordem

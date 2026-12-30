@@ -13,6 +13,8 @@ type EstoqueSaldo struct {
 	Inativo           bool     `json:"inativo"`
 	AmxCodigo         string   `json:"amx_codigo"`
 	AlmoxDesc         string   `json:"almox_desc"`
+	Sessao            string   `json:"sessao"`
+	Prateleira        string   `json:"prateleira"`
 	SaldoPSGA         *float64 `json:"saldo_psga"`
 	SaldoFHO          *float64 `json:"saldo_fho"`
 	SaldoTotal        *float64 `json:"saldo_total"`
